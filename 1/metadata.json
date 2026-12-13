@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9QREKSNFC7JJXNPZTMWVYJ5",
+  "session_id": "1f74cfd1-bcc0-4460-8e45-0cbb5b12f304",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-13T13:11:09.443343Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    "CLAUDE.md",
+    "Makefile",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "agent": "Antigravity",
+  "model": "gemini-4-hydrogen-tiered-high",
+  "turn_id": "f12ee0410a5c",
+  "token_usage": {
+    "input_tokens": 11538,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 9872,
+    "output_tokens": 3466,
+    "api_call_count": 4
+  },
+  "session_token_usage": {
+    "input_tokens": 11538,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 9872,
+    "output_tokens": 3466,
+    "api_call_count": 4
+  },
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}
