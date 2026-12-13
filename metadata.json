@@ -3,7 +3,7 @@
   "checkpoint_id": "01M9QREKSNFC7JJXNPZTMWVYJ5",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 3,
+  "checkpoints_count": 4,
   "files_touched": [
     "CLAUDE.md",
     "Makefile",
@@ -29,14 +29,20 @@
       "transcript": "/2/full.jsonl",
       "content_hash": "/2/content_hash.txt",
       "prompt": ""
+    },
+    {
+      "metadata": "/3/metadata.json",
+      "transcript": "/3/full.jsonl",
+      "content_hash": "/3/content_hash.txt",
+      "prompt": ""
     }
   ],
   "token_usage": {
-    "input_tokens": 34348,
+    "input_tokens": 43888,
     "cache_creation_tokens": 0,
-    "cache_read_tokens": 18769,
-    "output_tokens": 6910,
-    "api_call_count": 11
+    "cache_read_tokens": 21127,
+    "output_tokens": 8249,
+    "api_call_count": 14
   },
   "redaction": {
     "replacements": 0,
