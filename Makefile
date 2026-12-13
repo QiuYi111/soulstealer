@@ -1,7 +1,7 @@
 # Neural-Grid Standard Makefile
 # "The only valid interface to the project"
 
-.PHONY: init up down test lint verify clean help
+.PHONY: init up down test lint verify clean help web
 
 PROJECT_NAME := soulstealer
 
@@ -19,6 +19,10 @@ init: ## Initialize development environment
 run: ## Start TUI Application
 	@echo "🚀 Starting Soulstealer..."
 	@PYTHONPATH=. uv run python app/main.py
+
+web: ## Start Web Application
+	@echo "🌐 Starting Soulstealer Web UI at http://127.0.0.1:8765 ..."
+	@PYTHONPATH=. uv run uvicorn app.web_server:app --host 127.0.0.1 --port 8765 --reload
 
 lint: ## Run Code Linters
 	@echo "🔍 Running Linters..."

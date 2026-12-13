@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Deep sumi-ink lacquer background -->
+    <radialGradient id="lacquerBg" cx="35%" cy="28%" r="78%">
+      <stop offset="0%" stop-color="#22252A" />
+      <stop offset="55%" stop-color="#141618" />
+      <stop offset="100%" stop-color="#090A0C" />
+    </radialGradient>
+
+    <!-- Aged gold frame gradient -->
+    <linearGradient id="goldFrame" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D4B475" />
+      <stop offset="50%" stop-color="#B8965A" />
+      <stop offset="100%" stop-color="#7E6236" />
+    </linearGradient>
+
+    <!-- Cinnabar vermilion imperial seal gradient -->
+    <linearGradient id="cinnabarSeal" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#C92D21" />
+      <stop offset="48%" stop-color="#B52218" />
+      <stop offset="100%" stop-color="#7D120B" />
+    </linearGradient>
+
+    <!-- Subtle drop shadow for the central seal -->
+    <filter id="sealShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000000" flood-opacity="0.65" />
+    </filter>
+  </defs>
+
+  <!-- Outer macOS squircle base -->
+  <rect x="32" y="32" width="960" height="960" rx="224" ry="224" fill="url(#lacquerBg)" />
+
+  <!-- Subtle lacquer rim highlight -->
+  <rect x="36" y="36" width="952" height="952" rx="220" ry="220" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="4" />
+
+  <!-- Inner double archival gold border -->
+  <rect x="96" y="96" width="832" height="832" rx="168" ry="168" fill="none" stroke="url(#goldFrame)" stroke-width="5" stroke-opacity="0.82" />
+  <rect x="116" y="116" width="792" height="792" rx="150" ry="150" fill="none" stroke="#6E5631" stroke-width="2.5" stroke-opacity="0.65" />
+
+  <!-- Classical Qing corner fretwork (回纹) accents -->
+  <g stroke="url(#goldFrame)" stroke-width="4.5" stroke-linecap="square" fill="none" opacity="0.72">
+    <!-- Top-left -->
+    <path d="M 164 212 L 164 164 L 212 164" />
+    <path d="M 184 212 L 184 184 L 212 184" />
+    <!-- Top-right -->
+    <path d="M 860 212 L 860 164 L 812 164" />
+    <path d="M 840 212 L 840 184 L 812 184" />
+    <!-- Bottom-left -->
+    <path d="M 164 812 L 164 860 L 212 860" />
+    <path d="M 184 812 L 184 840 L 212 840" />
+    <!-- Bottom-right -->
+    <path d="M 860 812 L 860 860 L 812 860" />
+    <path d="M 840 812 L 840 840 L 812 840" />
+  </g>
+
+  <!-- Central carved cinnabar imperial seal -->
+  <g filter="url(#sealShadow)">
+    <rect x="242" y="192" width="540" height="640" rx="44" ry="44" fill="url(#cinnabarSeal)" />
+    <!-- Inner incised ivory/gold seal rim -->
+    <rect x="266" y="216" width="492" height="592" rx="28" ry="28" fill="none" stroke="#E6DFCE" stroke-opacity="0.42" stroke-width="4" />
+    <rect x="278" y="228" width="468" height="568" rx="20" ry="20" fill="none" stroke="#D4B475" stroke-opacity="0.28" stroke-width="2" />
+  </g>
+
+  <!-- Decorative subtle seal-carving nicks on the seal edge for woodblock authenticity -->
+  <g fill="#141618" opacity="0.65">
+    <polygon points="242,320 254,328 242,338" />
+    <polygon points="782,660 770,668 782,676" />
+    <polygon points="560,192 568,204 576,192" />
+  </g>
+
+  <!-- Vertical divider hairline inside seal -->
+  <line x1="342" y1="512" x2="682" y2="512" stroke="#E6DFCE" stroke-opacity="0.22" stroke-width="3" />
+
+  <!-- Bold high-contrast serif calligraphy: 叫 (top) & 魂 (bottom) -->
+  <text
+    x="512"
+    y="452"
+    text-anchor="middle"
+    font-family="Songti SC, STSong, Noto Serif CJK SC, Source Han Serif SC, SimSun, serif"
+    font-weight="700"
+    font-size="258"
+    fill="#F2ECE0"
+    letter-spacing="4"
+  >叫</text>
+  <text
+    x="512"
+    y="742"
+    text-anchor="middle"
+    font-family="Songti SC, STSong, Noto Serif CJK SC, Source Han Serif SC, SimSun, serif"
+    font-weight="700"
+    font-size="258"
+    fill="#F2ECE0"
+    letter-spacing="4"
+  >魂</text>
+</svg>

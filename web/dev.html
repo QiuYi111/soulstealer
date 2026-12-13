@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Soulstealer Dev Console — 《天意簿》上帝视角</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --border: #2a2f3a;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #eab308;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      padding: 16px;
+      line-height: 1.5;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    h1 { font-size: 16px; color: var(--accent); }
+    .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    a.btn, button.btn, select.btn {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      text-decoration: none;
+      font-family: inherit;
+      font-size: 12px;
+    }
+    a.btn:hover, button.btn:hover { border-color: var(--accent); color: var(--accent); }
+    button.btn-danger { border-color: #7f1d1d; color: #fca5a5; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      font-size: 13px;
+      color: var(--accent);
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .tab-btn {
+      background: #111318; border: 1px solid var(--border); color: var(--muted);
+      padding: 4px 10px; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 12px;
+    }
+    .tab-btn.active { border-color: var(--accent); color: var(--accent); }
+    .layers-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .layer-box { background: #0b0d11; border: 1px solid var(--border); border-radius: 4px; padding: 10px; }
+    .layer-box h3 { font-size: 12px; color: #38bdf8; margin-bottom: 6px; }
+    pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; color: #cbd5e1; max-height: 260px; overflow-y: auto; }
+    .pill { display: inline-block; padding: 1px 6px; border-radius: 3px; background: #232834; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Soulstealer /dev — 《天意簿》总线与上帝视角审计台</h1>
+      <div id="world-summary" style="color:#94a3b8;margin-top:2px;">加载中...</div>
+    </div>
+    <div class="actions">
+      <label style="color:#94a3b8;">LLM 模式:</label>
+      <select class="btn" id="llm-mode-select">
+        <option value="auto">auto (Live优先/异常自动Mock)</option>
+        <option value="mock">mock (纯离线导演)</option>
+        <option value="live">live (强制真实API)</option>
+      </select>
+      <button class="btn" id="btn-refresh">刷新状态</button>
+      <button class="btn" id="btn-conclude">测试结案</button>
+      <button class="btn btn-danger" id="btn-reset">Reset World</button>
+      <a class="btn" href="/">返回御案 (/)</a>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Tianyi Ground Truth vs Emperor Impression (天意实况 vs 皇帝风闻)</h2>
+      <table id="provinces-table"></table>
+    </section>
+    <section class="card">
+      <h2>Pending Couriers (在途驿报 / 庭寄队列)</h2>
+      <table id="dispatches-table"></table>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Tianyi Ledger Event Bus (《天意簿》统一事件总线 — 皇帝不可见)</h2>
+    <table id="ledger-table"></table>
+  </section>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Officials Private Memory (官员私有记忆)</h2>
+      <table id="officials-table"></table>
+    </section>
+    <section class="card">
+      <h2>Memorials Registry (奏折注册表)</h2>
+      <table id="memorials-table"></table>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>4-Layer Context Inspector (四层 Context 隔离透视)</h2>
+    <div class="tabs" id="ctx-tabs"></div>
+    <div id="ctx-meta" style="margin-bottom:8px;color:#94a3b8;"></div>
+    <div class="layers-grid" id="ctx-layers"></div>
+  </section>
+
+  <script src="/static/dev.js"></script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 __pycache__/
 *.py[oc]
 build/
+!electron/build/
 dist/
 wheels/
 *.egg-info
@@ -12,7 +13,13 @@ wheels/
 .DS_Store
 outputs/*
 saves/
-data/
 *.db
+!data/history_archive.db
 
 agents/*/*
+electron/node_modules/
+electron/dist/
+electron/dist-win/
+electron/backend-dist/
+electron/backend-dist-tmp/
+*.spec

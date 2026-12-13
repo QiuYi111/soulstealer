@@ -72,3 +72,8 @@ Agents must strictly adhere to the **Action/Dialogue Only** principle to prevent
 ### 3. Documentation Writing
 
 - 重大修改后更新关联的 `docs/` 文件。
+
+<!-- entire-agent:begin -->
+Read .entire/agent-guide.md for this repository's workflow, source inspection, and verification guidance.
+@.entire/agent-guide.md
+<!-- entire-agent:end -->

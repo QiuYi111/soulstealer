@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>养心殿御案 · 乾隆三十三年</title>
+  <link rel="icon" type="image/svg+xml" href="/static/assets/icon.svg" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <!-- 开屏主界面 -->
+  <div class="title-curtain" id="title-curtain">
+    <div class="title-backdrop"></div>
+    <div class="title-card">
+      <div class="title-seal-large">叫<br />魂</div>
+      <div class="title-sub">乾隆三十三年</div>
+      <div class="title-menu">
+        <button class="btn-imperial btn-cinnabar btn-large hidden" id="btn-continue-autosave">继续上次御案</button>
+        <button class="btn-imperial btn-cinnabar btn-large" id="btn-new-game">启新局</button>
+        <button class="btn-imperial btn-gold-line btn-large" id="btn-open-saves-from-title">读取旧档</button>
+        <button class="btn-imperial btn-wood btn-large" id="btn-open-settings-from-title">系统设置</button>
+        <button class="btn-imperial btn-wood btn-large" id="btn-exit-notice">罢朝离案</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 极简顶部御案栏 -->
+  <header class="imperial-bar">
+    <div class="palace-brand">
+      <div class="imperial-seal empire-dossier-trigger" id="btn-open-empire-dossier" title="点击阅览乾隆御传与大清国情志" aria-hidden="true">御览<br />之宝</div>
+      <div class="palace-titles">
+        <div class="palace-name empire-dossier-trigger" id="btn-open-empire-name" title="点击阅览乾隆御传与大清国情志">养心殿</div>
+        <div class="palace-date" id="date-label">乾隆三十三年五月初一</div>
+      </div>
+      <span class="time-status-pill" id="time-status-pill">待批 4 折</span>
+      <button class="btn-time-skip hidden" id="btn-skip-time">推进五日</button>
+    </div>
+
+    <nav class="palace-nav">
+      <button class="nav-tab active" id="nav-desk">御案</button>
+      <button class="nav-tab" id="nav-map">舆图</button>
+      <button class="nav-tab" id="nav-court">朝堂</button>
+    </nav>
+
+    <div class="palace-actions">
+      <div class="edict-tokens" id="ap-tokens" title="密查令"></div>
+      <div class="courier-notice hidden" id="pending-pill">
+        <span class="courier-dot"></span>
+        <span>驿报在途</span>
+      </div>
+      <button class="btn-imperial btn-wood" id="btn-open-menu">菜单</button>
+    </div>
+  </header>
+
+  <!-- 御案主台 -->
+  <main class="desk-stage">
+    <!-- 左侧：奏折匣 -->
+    <aside class="lacquer-box">
+      <div class="box-header">
+        <span class="box-title">奏折匣</span>
+        <span class="box-count" id="inbox-count">零封</span>
+      </div>
+      <div class="box-toolbar">
+        <div class="inbox-sort-tabs" id="inbox-group-tabs">
+          <button class="inbox-sort-btn active" data-group="status">按状态</button>
+          <button class="inbox-sort-btn" data-group="province">按省份</button>
+          <button class="inbox-sort-btn" data-group="channel">按折式</button>
+        </div>
+        <button class="inbox-fold-all" id="btn-toggle-all-groups">全收</button>
+      </div>
+      <div class="folder-stack" id="inbox-list"></div>
+    </aside>
+
+    <!-- 中央：纯净宣纸奏折阅读与朱批 -->
+    <section class="desk-surface">
+      <div class="scroll-grid" id="desk-grid">
+        <article class="memorial-sheet" id="primary-card">
+          <div class="sheet-empty">请自左侧择折御览</div>
+        </article>
+
+        <article class="memorial-sheet compare-sheet hidden" id="compare-card">
+          <div class="compare-bar">
+            <span class="compare-label">并勘对照</span>
+            <button class="btn-ink-mini" id="btn-close-compare">收起</button>
+          </div>
+          <div id="compare-body"></div>
+        </article>
+      </div>
+      <div class="time-advance-bar hidden" id="time-advance-bar">
+        <span class="time-advance-msg" id="time-advance-msg">本旬奏折已阅毕，尚可先赴朝堂议政，或推进五日以候各省驿报。</span>
+        <div class="time-advance-actions">
+          <button class="btn-imperial btn-wood" id="btn-prompt-stay">暂留本旬</button>
+          <button class="btn-imperial btn-cinnabar" id="btn-prompt-advance">推进五日</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 互动六省舆图 -->
+  <div class="palace-modal hidden" id="map-modal">
+    <div class="map-hall">
+      <div class="hall-header">
+        <h2>大清舆图</h2>
+        <button class="btn-imperial btn-wood" id="btn-close-map">合图</button>
+      </div>
+
+      <div class="map-workspace">
+        <div class="map-canvas-wrap" id="map-canvas-wrap">
+          <img src="/static/assets/map_empire.jpg" alt="大清舆图" class="map-bg-img" />
+          <div class="map-pins-layer" id="map-pins-layer"></div>
+        </div>
+
+        <aside class="map-sidebar">
+          <div class="map-prov-detail" id="map-prov-detail"></div>
+          <div class="map-prov-memorials" id="map-prov-memorials"></div>
+          <div class="map-edict-panel">
+            <h3>明发上谕</h3>
+            <textarea class="palace-input map-edict-input" id="public-edict-input" placeholder="拟旨传谕各省..."></textarea>
+            <div class="map-edict-btns">
+              <button class="btn-imperial btn-cinnabar" id="btn-edict-crackdown">严饬大索</button>
+              <button class="btn-imperial btn-gold-line" id="btn-edict-lenient">慎刑安民</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- 乾清宫 · 朝堂 -->
+  <div class="palace-modal hidden" id="court-modal">
+    <div class="court-hall">
+      <div class="hall-header">
+        <h2>乾清宫 · 朝堂</h2>
+        <button class="btn-imperial btn-wood" id="btn-close-court">退朝</button>
+      </div>
+
+      <div class="court-workspace">
+        <aside class="court-roster-wing">
+          <div class="roster-section-title">在京可召</div>
+          <div class="roster-list" id="court-capital-roster"></div>
+          <div class="roster-section-title">外省督抚</div>
+          <div class="roster-list" id="court-provincial-roster"></div>
+        </aside>
+
+        <section class="court-chamber-wing">
+          <div class="court-stage-banner">
+            <div class="court-bg-layer"></div>
+            <div class="court-stage-portraits" id="court-stage-portraits"></div>
+          </div>
+
+          <div class="court-agenda-bar">
+            <span class="summons-label">议题</span>
+            <input type="text" class="palace-input" id="court-topic" value="江南妖案与云南军需" />
+            <select class="palace-select" id="court-evidence-select">
+              <option value="">不另掷折</option>
+            </select>
+            <button class="btn-imperial btn-cinnabar" id="btn-start-debate">宣召入对</button>
+          </div>
+
+          <div class="hall-scroll" id="court-transcript">
+            <div class="sheet-empty">点选在京臣僚，宣召入对；外省督抚须先传旨进京</div>
+          </div>
+
+          <div class="court-quote-preview hidden" id="court-quote-preview"></div>
+          <div class="court-mention-bar" id="court-mention-bar"></div>
+
+          <div class="hall-edict-bar">
+            <input type="text" class="palace-input" id="court-interject-input" placeholder="垂询群臣，或输入 @姓名 点名奏对..." />
+            <button class="btn-imperial btn-cinnabar" id="btn-court-interject">降旨</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 御前系统菜单 -->
+  <div class="palace-modal hidden" id="menu-modal">
+    <div class="menu-hall">
+      <div class="hall-header">
+        <h2>御前菜单</h2>
+        <button class="btn-imperial btn-wood" id="btn-close-menu">返回</button>
+      </div>
+      <div class="menu-stack">
+        <button class="btn-imperial btn-gold-line btn-large" id="btn-menu-save">封存御案</button>
+        <button class="btn-imperial btn-wood btn-large" id="btn-menu-load">启封旧档</button>
+        <button class="btn-imperial btn-wood btn-large" id="btn-menu-settings">系统设置</button>
+        <button class="btn-imperial btn-cinnabar btn-large" id="btn-menu-conclude">大案定谳</button>
+        <button class="btn-imperial btn-wood btn-large" id="btn-menu-title">返回封面</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 系统设置弹窗 -->
+  <div class="palace-modal hidden" id="settings-modal">
+    <div class="menu-hall settings-hall">
+      <div class="hall-header">
+        <h2>系统设置</h2>
+        <button class="btn-imperial btn-wood" id="btn-close-settings">完成</button>
+      </div>
+      <div class="settings-list">
+        <div class="setting-row">
+          <span>奏折与对白文风</span>
+          <button class="btn-imperial btn-gold-line" id="btn-setting-lang">白话版</button>
+        </div>
+        <div class="setting-row">
+          <span>奏折版式</span>
+          <button class="btn-imperial btn-wood" id="btn-setting-layout">横排书卷</button>
+        </div>
+        <div class="setting-row">
+          <span>宫廷音效</span>
+          <button class="btn-imperial btn-wood" id="btn-setting-sound">开启</button>
+        </div>
+      </div>
+
+      <div class="settings-section-title">大模型接口配置</div>
+      <div class="settings-list">
+        <div class="settings-field">
+          <label for="llm-provider">接口协议</label>
+          <select class="palace-select" id="llm-provider">
+            <option value="openai">OpenAI 兼容</option>
+            <option value="anthropic">Anthropic 兼容</option>
+          </select>
+        </div>
+        <div class="settings-field">
+          <label for="llm-base-url">接口地址</label>
+          <input type="text" class="palace-input" id="llm-base-url" placeholder="https://api.openai.com/v1" />
+        </div>
+        <div class="settings-field">
+          <label for="llm-api-key">接口密钥</label>
+          <input type="password" class="palace-input" id="llm-api-key" placeholder="输入 API Key..." />
+        </div>
+        <div class="settings-field">
+          <label for="llm-model">模型名称</label>
+          <input type="text" class="palace-input" id="llm-model" placeholder="deepseek-chat" />
+        </div>
+        <div class="llm-status-line" id="llm-test-status">未配置密钥时将自动使用本地演绎引擎</div>
+        <div class="settings-llm-actions">
+          <button class="btn-imperial btn-wood" id="btn-test-llm">测试连通</button>
+          <button class="btn-imperial btn-cinnabar" id="btn-save-llm">保存配置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 存档与读档弹窗 -->
+  <div class="palace-modal hidden" id="saves-modal">
+    <div class="saves-hall">
+      <div class="hall-header">
+        <h2>内阁档库</h2>
+        <button class="btn-imperial btn-wood" id="btn-close-saves">关闭</button>
+      </div>
+      <div class="saves-create-row">
+        <input type="text" class="palace-input" id="save-slot-name" placeholder="档名..." />
+        <button class="btn-imperial btn-cinnabar" id="btn-do-save">存卷</button>
+      </div>
+      <div class="saves-list" id="saves-list"></div>
+    </div>
+  </div>
+
+  <!-- 结局判词页 -->
+  <div class="palace-modal hidden" id="ending-modal">
+    <div class="ending-scroll">
+      <div class="ending-seal">大案定谳</div>
+      <h2 id="ending-title"></h2>
+      <div class="ending-sub" id="ending-sub"></div>
+      <p class="ending-verdict" id="ending-verdict"></p>
+      <div class="ending-stats" id="ending-stats"></div>
+      <div class="ending-actions">
+        <button class="btn-imperial btn-gold-line btn-large" id="btn-ending-tianyi">翻阅《天意簿》</button>
+        <button class="btn-imperial btn-cinnabar btn-large" id="btn-ending-restart">启新局</button>
+        <button class="btn-imperial btn-wood btn-large" id="btn-ending-close">留案观览</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 臣僚履历与案卷弹窗 -->
+  <div class="palace-modal hidden" id="dossier-modal">
+    <div class="dossier-hall">
+      <div class="hall-header">
+        <h2 id="dossier-title">臣僚履历</h2>
+        <button class="btn-imperial btn-wood" id="btn-close-dossier">合卷</button>
+      </div>
+      <div class="dossier-body" id="dossier-body"></div>
+    </div>
+  </div>
+
+  <!-- 轻提示 -->
+  <div class="edict-toast-stack" id="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
