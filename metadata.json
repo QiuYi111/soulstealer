@@ -3,7 +3,7 @@
   "checkpoint_id": "01M9QREKSNFC7JJXNPZTMWVYJ5",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 55,
+  "checkpoints_count": 56,
   "files_touched": [
     ".gitignore",
     "CLAUDE.md",
@@ -22,6 +22,7 @@
     "tests/test_engine.py",
     "uv.lock",
     "web/app.js",
+    "web/assets/portraits/funihan.jpg",
     "web/index.html",
     "web/style.css"
   ],
@@ -85,14 +86,20 @@
       "transcript": "/9/full.jsonl",
       "content_hash": "/9/content_hash.txt",
       "prompt": ""
+    },
+    {
+      "metadata": "/10/metadata.json",
+      "transcript": "/10/full.jsonl",
+      "content_hash": "/10/content_hash.txt",
+      "prompt": ""
     }
   ],
   "token_usage": {
-    "input_tokens": 4922920,
+    "input_tokens": 4931112,
     "cache_creation_tokens": 0,
-    "cache_read_tokens": 108557858,
-    "output_tokens": 769400,
-    "api_call_count": 560
+    "cache_read_tokens": 108559122,
+    "output_tokens": 770498,
+    "api_call_count": 563
   },
   "redaction": {
     "replacements": 53,
