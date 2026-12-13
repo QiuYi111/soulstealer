@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9QVQFCRYCPG92G84KCWR33X",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "README.md",
+    "docs/screenshots/01-title.png",
+    "docs/screenshots/02-desk-memorial.png",
+    "docs/screenshots/03-empire-map.png",
+    "docs/screenshots/04-court-hall.png",
+    "docs/screenshots/05-official-dossier.png",
+    "docs/screenshots/06-tianyi-reveal.png",
+    "internal/engine/context_manager.py",
+    "internal/engine/models.py",
+    "internal/engine/simulator.py",
+    "tests/test_engine.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 416515,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 8117391,
+    "output_tokens": 28982,
+    "api_call_count": 37
+  },
+  "redaction": {
+    "replacements": 53,
+    "layers": {
+      "betterleaks": 14,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 40,
+      "credentialed_uri": 0,
+      "entropy": 16,
+      "key_context": 0,
+      "provider_token": 2,
+      "shell_stdin": 0
+    }
+  }
+}
