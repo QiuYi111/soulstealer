@@ -2,8 +2,36 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
+
+
+PROVINCE_POST_LI: Dict[str, int] = {
+    "直隶": 330,
+    "山东": 930,
+    "江苏": 2400,
+    "浙江": 3100,
+    "湖广": 2950,
+    "云南": 6200,
+}
+
+
+def estimate_roundtrip_days(
+    province: str,
+    *,
+    in_capital: bool = False,
+    urgent: bool = True,
+    weather_delay: int = 0,
+) -> int:
+    """Compute realistic Qing postal-road round-trip + local handling days from Beijing."""
+    if in_capital:
+        return 0
+    dist_li = PROVINCE_POST_LI.get(province, 2400)
+    speed_li = 450 if urgent else 350
+    one_way = math.ceil(dist_li / speed_li)
+    local_work = 1 if dist_li <= 500 else (4 if dist_li >= 5000 else 3)
+    return 2 * one_way + local_work + max(0, weather_delay)
 
 
 ChannelType = Literal["明发奏折", "密折"]

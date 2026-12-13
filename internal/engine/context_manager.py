@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
-from internal.engine.models import CourtTurn, Memorial, OfficialState, WorldState
+from internal.engine.models import (
+    PROVINCE_POST_LI,
+    CourtTurn,
+    Memorial,
+    OfficialState,
+    WorldState,
+    estimate_roundtrip_days,
+)
 
 
 def _format_memorial_brief(m: Memorial) -> str:
@@ -98,9 +105,17 @@ class ContextAssembler:
         )
 
         # L1: Identity, historical bio, relationships, and ONLY own province's ground truth & weather
+        dist_li = PROVINCE_POST_LI.get(official.province, 2400)
+        roundtrip = estimate_roundtrip_days(official.province, in_capital=official.in_capital, urgent=True)
+        postal_rule = (
+            "【京官奏对周期】你身在京师，可每日面君或随时递折，但亦须言之有物、拿出实策，严禁空洞敷衍。"
+            if official.in_capital
+            else f"【外省驿程周期与反“滑跪”实干铁律】{official.province}距京师约 {dist_li} 华里，八百里驿传往返并地方查办动辄需 {roundtrip} 日上下，绝不可因遭皇上申饬就只回一封“奴才/微臣知罪、请皇上放心”的空洞滑跪折！凡上奏必先在地方办出实质动作，以≥80%篇幅写明：连日已办成的具体举措、新查获的人证/口供矛盾/邻省线索，或两条利弊权衡的具体请旨方案；严禁无实质推进的空洞认错。面对圣怒须基于自身利害现实周旋（据律辩解、以漕运/军需/地方安稳反向进言、甩锅邻省或抛出下属顶罪），不得轻易放弃立场。"
+        )
         l1_text = (
             f"你是【{official.name}】，现任【{official.title}】（属{official.faction}，当前官职状态：{official.career_status}）。\n"
             f"【称谓铁律】上奏及面君须严格自称「{official.self_address}」，切勿混用「奴才」与「微臣」。\n"
+            f"{postal_rule}\n"
             + (f"【你的生平小传（截至乾隆三十三年五月）】\n{official.historical_bio}\n\n" if official.historical_bio else "")
             + f"【人设与仕途处境】\n{official.soul}\n\n"
             f"【你所在省区的真实天时、钱粮兵备与民情（他省实情你并不完全知晓）】\n{prov_block}\n\n"
@@ -137,11 +152,12 @@ class ContextAssembler:
         l3_text = (
             f"【本次触发事件】\n{trigger_event}\n\n"
             "【回复规则与格式要求】\n"
-            "1. 严格站在你的立场与私心出发：你可以真实执行皇命、阳奉阴违、甩锅邻省、参劾同僚或暗中灭口/放人，完全由你自主决定。\n"
+            "1. 严格站在你的立场与私心出发：你可以真实执行皇命、阳奉阴违、甩锅邻省、参劾同僚、抛出下属顶罪或暗中灭口/放人；**严禁空洞滑跪认错，正文须以≥80%篇幅汇报实质进展、新证据或可裁断的具体方案**。\n"
             "2. 严禁虚构不存在的官职人物，严禁提及你不知道的他官未公开密折。\n"
             "3. 必须承接你此前的奏折、皇上朱批、现行政策与个人记忆，保持前后文逻辑一致，不得无故推翻或遗忘前事。\n"
             "4. **必须文白两版兼备**：每一份奏折都要在单次回复中同时提供「白话版」与「清代文言版」（语义完全对应），以便皇上随时切换阅览。\n"
-            "5. 必须严格使用以下 XML 标签格式输出：\n"
+            "5. `<SECRET_ACTION>` 必须写明具体可被《天意簿》裁决并改变局势的地面行动（严禁填空话）。\n"
+            "6. 必须严格使用以下 XML 标签格式输出：\n"
             "<CHANNEL>密折 或 明发奏折</CHANNEL>\n"
             "<TITLE>15字以内的白话奏折标题</TITLE>\n"
             "<CLASSICAL_TITLE>15字以内的清代文言奏折标题</CLASSICAL_TITLE>\n"

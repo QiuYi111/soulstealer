@@ -12,6 +12,7 @@ from typing import Any, AsyncGenerator, Dict, List, Literal, Optional, Set
 from internal.engine.context_manager import ContextAssembler
 from internal.engine.llm_async import AsyncLLMClient, get_resource_root, get_user_data_dir
 from internal.engine.models import (
+    PROVINCE_POST_LI,
     CountyDossier,
     CourierDispatch,
     CourtSessionState,
@@ -23,6 +24,7 @@ from internal.engine.models import (
     ProvinceTruth,
     TianyiEntry,
     WorldState,
+    estimate_roundtrip_days,
 )
 from internal.engine.tianyi import TianyiEngine
 from internal.engine.tianyi_store import TianyiStore
@@ -68,12 +70,8 @@ PROVINCE_TRAVEL_DAYS: Dict[str, int] = {
 }
 
 COURIER_DAYS: Dict[str, int] = {
-    "直隶": 0,
-    "山东": 2,
-    "江苏": 3,
-    "浙江": 4,
-    "湖广": 5,
-    "云南": 8,
+    prov: estimate_roundtrip_days(prov, in_capital=False, urgent=True)
+    for prov in PROVINCE_POST_LI
 }
 
 
@@ -218,16 +216,28 @@ class GameEngine:
             off = self.world.officials.get(oid)
             if not off:
                 continue
-            if not respect_distance or off.in_capital or COURIER_DAYS.get(off.province, 4) == 0:
+            if not respect_distance or off.in_capital:
                 if oid not in immediate:
                     immediate.append(oid)
                 continue
-            delay = COURIER_DAYS.get(off.province, 4) + self.store.get_weather_courier_delay(off.province)
-            dup = any(
-                d.target_official_id == oid and ledger_entry_id and d.ledger_entry_id == ledger_entry_id
-                for d in self.world.pending_dispatches
+            delay = estimate_roundtrip_days(
+                off.province,
+                in_capital=off.in_capital,
+                urgent=(category in ("危机", "互参")),
+                weather_delay=self.store.get_weather_courier_delay(off.province),
             )
-            if not dup:
+            existing = next(
+                (d for d in self.world.pending_dispatches if d.target_official_id == oid),
+                None,
+            )
+            if existing:
+                if not (ledger_entry_id and existing.ledger_entry_id == ledger_entry_id):
+                    existing.summary = f"{existing.summary}\n【续接新旨/新情】{trigger_summary}"
+                    if reply_to_id:
+                        existing.reply_to_id = reply_to_id
+                    if ledger_entry_id:
+                        existing.ledger_entry_id = ledger_entry_id
+            else:
                 self.world.pending_dispatches.append(
                     CourierDispatch(
                         id=self._new_entry_id(),
@@ -306,12 +316,35 @@ class GameEngine:
         data["pending_memorials_count"] = pending_m
         data["unread_memorials_count"] = unread_m
         data["in_transit_count"] = len(self.world.pending_dispatches) + summon_transit
+        data["in_transit_dispatches"] = [
+            {
+                "official_name": self.world.officials[d.target_official_id].name
+                if d.target_official_id in self.world.officials
+                else d.target_official_id,
+                "province": self.world.officials[d.target_official_id].province
+                if d.target_official_id in self.world.officials
+                else "",
+                "distance_li": PROVINCE_POST_LI.get(
+                    self.world.officials[d.target_official_id].province, 2400
+                )
+                if d.target_official_id in self.world.officials
+                else 2400,
+                "deliver_day": d.deliver_day,
+                "days_left": max(1, d.deliver_day - self.world.day),
+            }
+            for d in self.world.pending_dispatches
+        ]
         data["suggest_advance"] = (pending_m == 0) or (unread_m == 0 and self.world.turn_rescripted_count >= 1)
         # Also hide private secrets & private memories of officials from player UI
         for o in data.get("officials", {}).values():
             o["private_secrets"] = []
             o["memory"] = []
             o["travel_days"] = PROVINCE_TRAVEL_DAYS.get(o.get("province", ""), 10)
+            o["roundtrip_days"] = estimate_roundtrip_days(
+                o.get("province", ""),
+                in_capital=bool(o.get("in_capital")),
+                urgent=True,
+            )
         return data
 
     def _autosave(self) -> None:
@@ -480,6 +513,7 @@ class GameEngine:
                 reply_to_id=m.id,
                 forward_ids=forward_ids,
                 evolve_world=False,
+                respect_distance=True,
             )
 
         return m
@@ -531,7 +565,7 @@ class GameEngine:
         reply_to_id: Optional[str] = None,
         forward_ids: Optional[List[str]] = None,
         evolve_world: bool = False,
-        respect_distance: bool = False,
+        respect_distance: bool = True,
     ) -> None:
         self.world.pending_tasks += 1
         self._broadcast({"type": "pending_update", "pending_tasks": self.world.pending_tasks})

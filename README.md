@@ -1,98 +1,168 @@
-# 《叫魂》(Soulstealer)
-
-> **"一场关于权力、谎言与生存的历史社会学模拟。"**
-
-[![Built with Python](https://img.shields.io/badge/Made%20with-Python-blue.svg)](https://www.python.org/)
-[![TUI powered by Textual](https://img.shields.io/badge/UI-Textual-orange.svg)](https://github.com/Textualize/textual)
-[![Dependency Manager uv](https://img.shields.io/badge/Managed%20by-uv-green.svg)](https://github.com/astral-sh/uv)
-
-本项目是一场硬核且沉浸的历史社会学模拟游戏，基于 1768 年大清帝国“叫魂”妖术大恐慌的历史背景。玩家将扮演居于权力之巅的乾隆皇帝，在政治高压与信息扭曲的迷雾中，通过审阅奏折、施加压力，揭开或制造一场影响国本的“阴谋”。
-
----
-
-## 🏛️ 项目核心机制 (Core Mechanics)
-
-### 1. 乾隆模拟器 (Qianlong Simulator)
-玩家的视角完全收束于“案牍”之上。你不是直接的执法者，而是信息的裁决者。
-- **公文桌面**：在黑底白字的 TUI 界面中，查阅来自全国各地的秘密奏折。
-- **朱批权**：通过朱批（命令、训斥或安抚）将政治压力向下传导。
-
-### 2. 信息过滤系统 (The Information Grinder)
-- **奏折 (Letters)**：地方官员递交的经过“润色”和粉饰的公文。
-- **案卷 (Cases)**：最基层的原始审讯记录。通过消耗特定资源（如派出密探），玩家可以强行调阅包含酷刑、哭喊与逻辑偏差的原始证据，在字里行间捕捉谎言。
-
-### 3. LLM 驱动的 Agent 生态
-- **官员 Agent**：在政治压力下，他们会为了保住乌纱帽而粉饰太平、推卸责任甚至伪造案情。
-- **嫌犯 Agent**：具备真实的生理属性（疼痛、健康、饥荒）。在残酷的刑讯压力下，他们会涌现出“屈打成招”或“疯狂攀咬”等真实反馈。
+<div align="center">
+  <img src="web/assets/icon.svg" alt="叫魂 · 乾隆三十三年" width="96" />
+  <h1>《叫魂 · 乾隆三十三年》 / Soulstealer: 1768</h1>
+  <p><strong>一场基于 1768 年清代政治悬疑与历史社会学的多 Agent 模拟游戏</strong></p>
+  <p>
+    <a href="#简体中文">简体中文</a> · <a href="#english">English</a>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/Python-3.11%2B-blue.svg" alt="Python 3.11+" />
+    <img src="https://img.shields.io/badge/Backend-FastAPI%20%2B%20SQLite%20FTS5-009688.svg" alt="FastAPI + SQLite FTS5" />
+    <img src="https://img.shields.io/badge/Desktop-Electron%20(macOS%20%26%20Windows)-47848F.svg" alt="Electron macOS & Windows" />
+    <img src="https://img.shields.io/badge/LLM-OpenAI%20%26%20Anthropic%20Compatible-8B1E18.svg" alt="OpenAI & Anthropic Compatible" />
+  </p>
+</div>
 
 ---
 
-## 🛠️ 技术栈 (Tech Stack)
+<a id="简体中文"></a>
 
-本项目采用现代 Python 工具链，致力于构建高性能、可扩展的 Agent 对演系统。
+## 简体中文
 
-- **语言**：Python 3.12+
-- **环境管理**：[uv](https://github.com/astral-sh/uv) (极速依赖解析与构建)
-- **终端 UI (TUI)**：[Textual](https://github.com/Textualize/textual) / [Rich](https://github.com/Textualize/rich)
-- **Agent 引擎**：集成 OpenRouter / DeepSeek API 进行大规模语义推理
-- **架构**：Pragmatic Domain-Driven Design (DDD)
+### 游戏简介
+
+公元 1768 年（乾隆三十三年）春夏之交，大清帝国表面盛世充盈，实则暗流涌动：浙江湖州德清县一桩因修桥工价引发的「剪辫叫魂」口角诬告，顺着京杭大运河一路北上，演变为席卷江南、山东乃至京师的妖术大恐慌；与此同时，南征缅甸前线明瑞败殁，滇西军需协饷日糜万金，两淮盐引积弊隐现。
+
+你将扮演居于养心殿的**乾隆皇帝**：你并不拥有上帝视角，只能透过各地督抚知县的**明发奏折与密折**、耗费**密查令**调阅的基层原案、以及**乾清宫朝堂**上的群臣奏对，在信息扭曲、官场甩锅与酷刑逼供的迷雾中抽丝剥茧，运筹天下。
 
 ---
 
-## 🚀 快速开始 (Getting Started)
+### 实机画面一览
 
-### 1. 环境配置
-确保已安装 `uv`。
+| 开屏主界面 · 朱砂印信 | 养心殿御案 · 横排/竖排奏折阅览与朱批 |
+| :---: | :---: |
+| ![开屏主界面](docs/screenshots/01-title.png) | ![养心殿御案](docs/screenshots/02-desk-memorial.png) |
+| **大清舆图 · 省域风土、县级子图钉与驻地臣僚** | **乾清宫朝堂 · 京官直召、外省驿程传旨与 `@` 点名奏对** |
+| ![大清舆图](docs/screenshots/03-empire-map.png) | ![乾清宫朝堂](docs/screenshots/04-court-hall.png) |
+| **防全知信息防火墙 · 吏部履历档与官制统属** | **大案定谳 · 结局后翻阅《天意簿》全卷还原历史真相** |
+| ![吏部履历档](docs/screenshots/05-official-dossier.png) | ![天意簿复盘](docs/screenshots/06-tianyi-reveal.png) |
+
+---
+
+### 核心特色与机制
+
+1. **《天意簿》事件总线引擎（SQLite + FTS5）**
+   - 取消生硬标量数值，由《天意簿》统一记录并裁决天下大事、民间谣言、官员私下地面行动与物理世界约束。
+   - **史实驿传与时间周期**：依据《大清会典》京师至各省驿站里数（如直隶保定 330 里、山东 930 里、江苏 2400 里、浙江 3100 里、云南 6200 里）、驿马加急速度、地方查办耗时及省域天时阻滞自动推算往返周期；京官可日奏，外省督抚则按实际驿程合并办差、批量回奏，杜绝“光速回信”与空洞“滑跪”。
+   - **三层物理与制度约束**：时间随御案推进与「越五日」自动流转；户部库银与六省库银、仓粮、兵备、驿路受事件实时影响；违背 1768 年清代政治制度边界的指令将被《天意簿》驳回并引发朝野震荡。
+
+2. **严密的信息防火墙（拒绝皇帝全知全能）**
+   - **皇帝视角**：局中仅能查看《大清一统志》风土方志、吏部客观履历档、官制统属与公事渊源、朝廷公开实录，以及通过**密查令**或**抄发对质**揭开的局部真相。
+   - **15 位历史官员独立上下文**：涵盖傅恒、刘统勋、赵佑、永德、彰宝、富尼汉、高晋、阿里衮、定长、方观承、尤拔世及四省要县知县；满汉「奴才 / 微臣」称谓严格区分，每人皆有独立生平、私密心机与不对称记忆。
+
+3. **养心殿御案 & 乾清宫朝堂**
+   - **文白双版 · 横竖随心**：所有奏折与推演均支持「白话 / 文言」及「横排 / 竖排」即时切换。
+   - **朝堂仪制与点名奏对**：在京大臣即刻入殿，外省督抚需按驿程「传旨进京」；支持 `@姓名` 精准点名与「引用」前文，退朝圣裁同步写入《天意簿》影响天下大局。
+
+4. **大案定谳 & 结局后翻阅《天意簿》**
+   - 结案时由大模型依据整局《天意簿》实录实时撰写史官判词，并正式解锁 **「翻阅《天意簿》」**，全卷公开各省真实民情、钱粮底盘、未上奏的隐秘事件与每位官员的私下盘算。
+
+---
+
+### 桌面端使用与 API 配置
+
+- **开箱即用（Electron 桌面端）**：支持打包为 macOS `.dmg` 与 Windows `.exe`（含免安装便携版与安装版）。
+- **双协议大模型配置**：点击开屏或菜单中的 **系统设置**，可自由填入自己的 **OpenAI 兼容接口** 或 **Anthropic 接口**（Base URL、API Key、模型名，凭据仅保存在玩家本地用户目录，绝不随安装包分发）。未配置 Key 时会自动运行内置智能推演模式（`SmartMockLLM`）。
+
+---
+
+### 从源码运行与打包
+
+环境要求：Python `3.11+`、[uv](https://github.com/astral-sh/uv)、Node.js `20+`（仅桌面打包需要）。
 
 ```bash
-# 克隆项目
-git clone https://github.com/your-repo/soulstealer.git
+# 1. 克隆仓库并安装 Python 依赖
+git clone https://github.com/QiuYi111/soulstealer.git
 cd soulstealer
-
-# 创建虚拟环境并同步依赖
 uv sync
+
+# 2. 启动本地 Web 服务（默认端口 8765）
+PYTHONPATH=. uv run uvicorn app.web_server:app --host 127.0.0.1 --port 8765
+# 浏览器打开 http://127.0.0.1:8765 即可游玩
+
+# 3. 运行自动化测试与代码检查
+uv run ruff check internal/engine app tests/test_engine.py
+uv run pytest tests/test_engine.py -v
 ```
 
-### 2. 配置 API Key
-在根目录创建 `.env` 文件：
-```env
-OPENROUTER_API_KEY=your_key_here
-```
+#### 打包独立桌面应用
 
-### 3. 运行游戏
 ```bash
-make run
+# macOS (.dmg / .zip -> electron/dist/)
+bash scripts/build_desktop.sh
+
+# Windows (.exe -> electron/dist/)
+./scripts/build_desktop.ps1
 ```
 
 ---
 
-## 🏗️ 项目架构 (Architecture)
-
-项目遵循严谨的三层架构，确保业务逻辑与基础设施隔离：
+### 项目结构
 
 ```text
-Project/
-├── api/                  # 契约层 (Protobuf / API 定义)
-├── app/                  # 应用集成层 (TUI 视图与交互)
-├── internal/             # 私有核心代码
-│   ├── domain/           # 领域核心 (纯业务逻辑，不依赖框架)
-│   └── infrastructure/   # 基础设施 (数据库、API 客户端)
-└── agents/               # Agent 行为逻辑与提示词工程
+soulstealer/
+├── app/
+│   ├── web_server.py        # FastAPI 服务、SSE 实时推送与全部御案/朝堂/档案接口
+│   └── desktop_entry.py     # PyInstaller 独立桌面后端入口
+├── internal/engine/
+│   ├── models.py            # 领域模型与清代驿传周期物理公式
+│   ├── simulator.py         # 核心状态机、驿递调度、防全知档案与《天意簿》复盘
+│   ├── context_manager.py   # 四层隔离上下文装配（L0-L3）
+│   ├── tianyi.py            # 《天意簿》大模型裁决与大案定谳判词生成
+│   ├── tianyi_store.py      # SQLite + FTS5 持久化与天气驿路延误计算
+│   ├── llm_async.py         # OpenAI / Anthropic 异步双协议客户端
+│   └── mock_llm.py          # 离线智能推演兜底引擎
+├── data/
+│   ├── world_1768.json      # 1768 年 15 位官员、6 省、10 县史料矩阵
+│   └── history_archive.db   # 清史馆史料检索库（SQLite）
+├── web/                     # 宋清雕版典籍风前端界面（HTML/CSS/JS + SVG 资产）
+├── electron/                # Electron 桌面外壳与图标资源
+└── tests/test_engine.py     # 端到端引擎、防火墙与接口测试套件
 ```
 
 ---
 
-## 🤝 贡献指南 (Contributing)
+<a id="english"></a>
 
-我们非常欢迎开发者参与这个历史实验室的建设。在提交 PR 前，请务必阅读 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+## English
 
-- **TDD 驱动**：本项目严格执行 TDD (Test-Driven Development) 流程。
-- **代码规范**：使用 `make verify` 进行自动化 Lint 和测试检查。
+### Overview
 
----
+**Soulstealer: 1768** (*叫魂 · 乾隆三十三年*) is a historical political-suspense and multi-agent simulation game set during the 1768 Qing Dynasty "Queue-Clipping Sorcery" panic.
 
-## 📜 许可 (License)
+Playing as **Emperor Qianlong** inside the Hall of Mental Cultivation, you do **not** have omniscient vision. Instead, you govern a vast empire through filtered memorials, secret investigations, and Grand Court audiences—while 15 historically grounded Qing officials pursue their own careers, conceal local blunders, shift blame across provinces, and react to your edicts in real time.
 
-本项目仅用于学术探讨与历史社会学模拟研究。
+### Key Features
 
-> *"大清帝国的官僚机制，在这一刻变成了一台精密且冷酷的谎言加工厂。"*
+- **Tianyi Event-Bus Engine (SQLite + FTS5)**: Replaces brittle scalar game stats with an LLM-adjudicated ledger (`《天意簿》`) coupled with physical constraints:
+  - **Historical Qing Postal-Road Timing**: Round-trip delays between Beijing and each province are dynamically computed from *Da Qing Huidian* post-road distances (e.g., Zhili 330 *li*, Shandong 930 *li*, Jiangsu 2,400 *li*, Zhejiang 3,100 *li*, Yunnan 6,200 *li*), courier urgency, local investigation time, and weather conditions. Capital officials can report daily; provincial governors batch their actions over real travel cycles instead of replying instantaneously with empty apologies.
+  - **1768 Fiscal & Institutional Boundaries**: Tracks Imperial Treasury silver, provincial silver/grain/garrison reserves, and rejects anachronistic edicts that violate Qing institutional reality.
+- **Strict Emperor Anti-Omniscience Firewall**: During active play, the Emperor only sees official Ministry of Personnel resumes (`吏部履历档`), *Da Qing Yitongzhi* gazetteers, formal chains of command, and submitted memorials—never officials' hidden scheming or un-memorialized local cover-ups.
+- **Bilingual Text Modes & Court Audiences**: Instant toggle between **Vernacular Chinese / Classical Qing Chancery** and **Horizontal / Vertical** scroll reading. Summon in-capital ministers immediately or dispatch edicts to recall provincial governors across real travel days, with `@mention` routing and turn quoting.
+- **Post-Game Truth Reveal**: Concluding the campaign generates a verdict directly from the full Tianyi ledger and unlocks **翻阅《天意簿》**, exposing every hidden action, secret thought, and ground-truth provincial state.
+- **Desktop Ready (macOS & Windows)**: Built with Electron + PyInstaller, featuring in-app **System Settings** for any **OpenAI-compatible** or **Anthropic** endpoint (with automatic offline `SmartMockLLM` fallback when no key is set).
+
+### Quick Start
+
+```bash
+git clone https://github.com/QiuYi111/soulstealer.git
+cd soulstealer
+uv sync
+
+# Run web server locally at http://127.0.0.1:8765
+PYTHONPATH=. uv run uvicorn app.web_server:app --host 127.0.0.1 --port 8765
+
+# Run lint & test suite
+uv run ruff check internal/engine app tests/test_engine.py
+uv run pytest tests/test_engine.py -v
+```
+
+### Desktop Packaging
+
+```bash
+# macOS (.dmg / .zip)
+bash scripts/build_desktop.sh
+
+# Windows (.exe)
+./scripts/build_desktop.ps1
+```

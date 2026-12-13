@@ -337,7 +337,11 @@ def test_court_close_feeds_tianyi_and_courier_delay(tmp_path: Path):
     assert entry.visible_to == ["fuheng", "liutongxun"]
     assert "yongde" not in entry.visible_to
 
-    # Respect distance: fuheng (in capital) wakes immediately; yongde (浙江 = +4 days) is queued
+    # Respect distance: fuheng (in capital) wakes immediately; yongde (浙江) uses historical post-road round-trip
+    from internal.engine.models import estimate_roundtrip_days
+
+    expected_delay = estimate_roundtrip_days("浙江", in_capital=False, urgent=True, weather_delay=1)
+    assert expected_delay == 18  # 2 * ceil(3100/450)=14 + 3 local + 1 weather
     immediate = engine._enqueue_or_wake(
         ["fuheng", "yongde"],
         trigger_summary="庭寄密谕：江南妖案举重若轻",
@@ -348,15 +352,15 @@ def test_court_close_feeds_tianyi_and_courier_delay(tmp_path: Path):
     assert len(engine.world.pending_dispatches) == 1
     dispatch = engine.world.pending_dispatches[0]
     assert dispatch.target_official_id == "yongde"
-    assert dispatch.deliver_day == 6  # day 1 + 4 days (浙江) + 1 day (雨阻缓行)
+    assert dispatch.deliver_day == 1 + expected_delay
 
-    # Advance before day 6 -> still in transit
-    engine.world.day = 5
+    # Advance before deliver_day -> still in transit
+    engine.world.day = dispatch.deliver_day - 1
     assert engine._process_courier_arrivals(spawn_background=False) == []
     assert "yongde" not in entry.visible_to
 
-    # Reach day 6 -> delivered, yongde gains visibility
-    engine.world.day = 6
+    # Reach deliver_day -> delivered, yongde gains visibility
+    engine.world.day = dispatch.deliver_day
     due = engine._process_courier_arrivals(spawn_background=False)
     assert len(due) == 1
     assert "yongde" in entry.visible_to
@@ -550,3 +554,46 @@ def test_emperor_anti_omniscience_and_postgame_tianyi_reveal(tmp_path: Path) -> 
     yd_rev = next(o for o in rev["officials"] if o["id"] == "yongde")
     assert any("抛出去顶罪" in r["note"] for r in yd_rev["relationships"])
     assert len(yd_rev["private_secrets"]) >= 2
+
+
+def test_historical_postal_cycle_batching_and_anti_groveling(tmp_path: Path) -> None:
+    """Provincial replies follow historical post-road distance, batch in-transit orders, and forbid groveling."""
+    import asyncio
+    from internal.engine.models import estimate_roundtrip_days
+
+    d_cap = estimate_roundtrip_days("直隶", in_capital=True)
+    d_zl = estimate_roundtrip_days("直隶", in_capital=False)
+    d_sd = estimate_roundtrip_days("山东", in_capital=False)
+    d_js = estimate_roundtrip_days("江苏", in_capital=False)
+    d_zj = estimate_roundtrip_days("浙江", in_capital=False)
+    d_yn = estimate_roundtrip_days("云南", in_capital=False)
+    assert d_cap == 0 < d_zl < d_sd < d_js < d_zj < d_yn
+    assert estimate_roundtrip_days("浙江", weather_delay=2) == d_zj + 2
+
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+
+    # Anti-groveling & dynamic distance injected into provincial official prompt
+    yd_ctx = ContextAssembler.build_official_context(engine.world, "yongde", "严查德清案")
+    assert "3100 华里" in yd_ctx["system_prompt"]
+    assert "严禁" in yd_ctx["system_prompt"] and "实质" in yd_ctx["user_prompt"]
+
+    async def _run() -> None:
+        # Rescript yongde (M-001) + copy in-capital fuheng: fuheng wakes immediately, yongde is queued
+        m_count_before = len(engine.world.memorials)
+        engine.submit_rescript("M-001", "着即彻查德清实情！", forward_to_ids=["fuheng"], spawn_background=True)
+        await asyncio.gather(*list(engine._tasks))
+
+        # Only fuheng replied immediately; yongde is in transit
+        assert len(engine.world.memorials) == m_count_before + 1
+        assert engine.world.memorials[0].author_id == "fuheng"
+        yd_dispatches = [d for d in engine.world.pending_dispatches if d.target_official_id == "yongde"]
+        assert len(yd_dispatches) == 1
+        assert yd_dispatches[0].deliver_day >= 18
+
+        # Second rescript to yongde while in transit merges into the SAME dispatch instead of duplicating
+        engine._enqueue_or_wake(["yongde"], "再催核查仁和游僧", ledger_entry_id="TY-MERGE-TEST", respect_distance=True)
+        yd_dispatches_after = [d for d in engine.world.pending_dispatches if d.target_official_id == "yongde"]
+        assert len(yd_dispatches_after) == 1
+        assert "再催核查仁和游僧" in yd_dispatches_after[0].summary
+
+    asyncio.run(_run())
