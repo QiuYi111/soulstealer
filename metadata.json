@@ -3,16 +3,26 @@
   "checkpoint_id": "01M9QREKSNFC7JJXNPZTMWVYJ5",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 17,
+  "checkpoints_count": 51,
   "files_touched": [
     ".gitignore",
     "CLAUDE.md",
     "Makefile",
+    "app/web_server.py",
     "electron/package-lock.json",
+    "internal/engine/__init__.py",
+    "internal/engine/context_manager.py",
+    "internal/engine/llm_async.py",
+    "internal/engine/mock_llm.py",
     "internal/engine/models.py",
+    "internal/engine/simulator.py",
+    "internal/engine/tianyi.py",
     "pyproject.toml",
+    "scripts/build_world_backfill.py",
     "tests/test_engine.py",
     "uv.lock",
+    "web/app.js",
+    "web/index.html",
     "web/style.css"
   ],
   "sessions": [
@@ -45,26 +55,32 @@
       "transcript": "/4/full.jsonl",
       "content_hash": "/4/content_hash.txt",
       "prompt": ""
+    },
+    {
+      "metadata": "/5/metadata.json",
+      "transcript": "/5/full.jsonl",
+      "content_hash": "/5/content_hash.txt",
+      "prompt": "/5/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 467185,
+    "input_tokens": 4831668,
     "cache_creation_tokens": 0,
-    "cache_read_tokens": 4499342,
-    "output_tokens": 91496,
-    "api_call_count": 101
+    "cache_read_tokens": 108290770,
+    "output_tokens": 749984,
+    "api_call_count": 540
   },
   "redaction": {
-    "replacements": 0,
+    "replacements": 53,
     "layers": {
-      "betterleaks": 0,
+      "betterleaks": 14,
       "connection_string": 0,
       "credential_key": 0,
-      "credential_value": 0,
+      "credential_value": 40,
       "credentialed_uri": 0,
-      "entropy": 0,
+      "entropy": 16,
       "key_context": 0,
-      "provider_token": 0,
+      "provider_token": 2,
       "shell_stdin": 0
     }
   }
