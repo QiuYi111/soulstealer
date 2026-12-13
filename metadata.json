@@ -3,7 +3,7 @@
   "checkpoint_id": "01M9QREKSNFC7JJXNPZTMWVYJ5",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 53,
+  "checkpoints_count": 54,
   "files_touched": [
     ".gitignore",
     "CLAUDE.md",
@@ -73,14 +73,20 @@
       "transcript": "/7/full.jsonl",
       "content_hash": "/7/content_hash.txt",
       "prompt": ""
+    },
+    {
+      "metadata": "/8/metadata.json",
+      "transcript": "/8/full.jsonl",
+      "content_hash": "/8/content_hash.txt",
+      "prompt": ""
     }
   ],
   "token_usage": {
-    "input_tokens": 4874766,
+    "input_tokens": 4883681,
     "cache_creation_tokens": 0,
-    "cache_read_tokens": 108393455,
-    "output_tokens": 757223,
-    "api_call_count": 549
+    "cache_read_tokens": 108399417,
+    "output_tokens": 760151,
+    "api_call_count": 552
   },
   "redaction": {
     "replacements": 53,
