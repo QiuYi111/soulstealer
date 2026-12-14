@@ -140,6 +140,15 @@ def create_app(engine: Optional[GameEngine] = None) -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    @app.post("/api/memorials/{memorial_id}/archive")
+    async def archive_memorial(memorial_id: str) -> dict:
+        eng: GameEngine = app.state.engine
+        try:
+            m = eng.archive_memorial(memorial_id)
+            return {"memorial": m.model_dump(), "state": eng.get_player_view()}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
     @app.post("/api/edict")
     async def issue_edict(req: EdictRequest) -> dict:
         eng: GameEngine = app.state.engine

@@ -28,6 +28,8 @@ class ContextAssembler:
         for m in world.memorials:
             if m.channel == "明发奏折":
                 public_list.append(m)
+                if m.author_id == official_id or official_id in m.forwarded_to:
+                    private_list.append(m)
             elif m.author_id == official_id or official_id in m.forwarded_to:
                 private_list.append(m)
         return public_list, private_list
@@ -42,26 +44,46 @@ class ContextAssembler:
         econ_detail = world.empire_compendium.national_economy.strip()
         economy_line = f"户部实存库银约 {world.treasury_silver_wan} 万两。" + (f" {econ_detail}" if econ_detail else "")
 
-        own_prov = world.tianyi_provinces.get(official.province)
-        prov_block = (
-            f"- 驻地省区：{own_prov.name}（{official.county or '省会'}）\n"
-            f"- 当地天时与驿路：{own_prov.weather} | 驿路：{own_prov.road_status}\n"
-            f"- 地方钱粮兵备：库银 {own_prov.silver_taels} 两 | 仓粮 {own_prov.grain_shi} 石 | 兵备：{own_prov.garrison}\n"
-            f"- 当地真实民情：{own_prov.ground_truth}\n"
-            f"- 民间流传谣言：{', '.join(own_prov.active_rumors) or '暂无'}"
-            if own_prov
-            else f"- 驻地省区：{official.province}"
-        )
+        if official.in_capital:
+            prov_block = "【中枢视野】你身居京师，不直辖地方省县，外省实情皆赖公文、密档与私信传闻。"
+            county_block = ""
+        else:
+            own_prov = world.tianyi_provinces.get(official.province)
+            if own_prov:
+                attr_lines = (
+                    "\n- 天意附加属性：" + "；".join(f"{k}={v}" for k, v in own_prov.attributes.items())
+                    if own_prov.attributes
+                    else ""
+                )
+                prov_block = (
+                    f"- 驻地省区：{own_prov.name}（{official.county or '省会'}）\n"
+                    f"- 当地天时与驿路：{own_prov.weather} | 驿路：{own_prov.road_status}\n"
+                    f"- 地方钱粮兵备：库银 {own_prov.silver_taels} 两 | 仓粮 {own_prov.grain_shi} 石 | 兵备：{own_prov.garrison}\n"
+                    f"- 当地真实民情：{own_prov.ground_truth}\n"
+                    f"- 民间流传谣言：{', '.join(own_prov.active_rumors) or '暂无'}"
+                    + attr_lines
+                )
+            else:
+                prov_block = f"- 驻地省区：{official.province}"
 
-        county_info = next(
-            (c for c in world.counties.values() if c.name == official.county or official.id in c.official_ids),
-            None,
-        )
-        county_block = (
-            f"【驻地县情方志（{county_info.prefecture}{county_info.name}）】\n{county_info.gazetteer_bio}"
-            if county_info and county_info.gazetteer_bio
-            else ""
-        )
+            is_county_magistrate = official.id in ("ruan_chenglin", "xu_shu", "wu_cheng", "wang_kai")
+            county_info = (
+                next(
+                    (c for c in world.counties.values() if c.name == official.county or official.id in c.official_ids),
+                    None,
+                )
+                if is_county_magistrate
+                else None
+            )
+            if county_info and county_info.gazetteer_bio:
+                c_attr = (
+                    "\n【本县附加属性】" + "；".join(f"{k}={v}" for k, v in county_info.attributes.items())
+                    if county_info.attributes
+                    else ""
+                )
+                county_block = f"【驻地县情方志（{county_info.prefecture}{county_info.name}）】\n{county_info.gazetteer_bio}{c_attr}"
+            else:
+                county_block = ""
 
         sup_line = (
             f"- 直属上宪：{world.officials[official.superior_id].name}（{world.officials[official.superior_id].title}）"
@@ -74,6 +96,40 @@ class ContextAssembler:
         ]
         rel_block = "\n".join(rel_lines)
         return economy_line, prov_block, county_block, rel_block
+
+    @staticmethod
+    def _build_rank_mandate(official: OfficialState) -> Tuple[str, str, str]:
+        """Return (office_scope, raw_evidence_hint, secret_action_hint) grounded in Qing rank."""
+        oid = official.id
+        if oid in ("fuheng", "liutongxun"):
+            return (
+                "【官阶职掌】你乃军机处领班/入直大学士，位居中枢宰辅，职责在于统筹全国大局、拟定廷寄方略、考核参劾各省督抚大员、权衡征缅军需与朝廷刑名大政；具体州县勘验物证与大牢审讯概归地方督抚府县经手。",
+                "60~120字的白话版军机处值房私下议事记录、同僚密谈或未敢直呈的真实盘算（供皇上密查核对）",
+                "你在中枢层面的实际政治动作（50字以内，如私下知会同僚、压缓或催发廷寄、收集某督抚把柄；若无额外动作填‘无’）",
+            )
+        if oid == "zhao_you":
+            return (
+                "【官阶职掌】你任都察院掌道御史，职责在于风闻言事、弹劾不法大员、直陈民间疾苦与刑狱冤情，不兼地方行政与兵权。",
+                "60~120字的白话版御史私下访查到的京师风闻、同乡士绅密信或案情疑点",
+                "你在言官职权内的私下举措（50字以内，如联络台谏同僚、核查旧档；若无额外动作填‘无’）",
+            )
+        if oid in ("aligun", "you_bashi"):
+            return (
+                "【官阶职掌】你身负专差重任（阿里衮督办滇西征缅军务粮饷；尤拔世掌两淮盐政并兼察江南风声），一切奏对以本职军务/盐政大局为先。",
+                "60~120字的白话版前线军营/盐运码头未敢明言的真实缺口与隐患",
+                "你在本职专务内的实际调度（50字以内；若无额外动作填‘无’）",
+            )
+        if oid in ("yongde", "zhangbao", "funihan", "dingchang", "gaojin", "fang_guancheng"):
+            return (
+                "【官阶职掌】你乃一省或数省封疆大吏，职责在于统筹全省民情、督催知府知县办案、权衡漕运河防军需与同僚督抚间的利害周旋，具体提审录供皆行文府县办理。",
+                "60~120字的白话版督抚衙门私下调阅的底层审讯底案、幕友密报或隐匿未报的实情",
+                "你在本省职权内背地里采取的举措（50字以内，如密饬知府压下供词、催逼知县交犯、暗中放人或撤告示；若无额外动作填‘无’）",
+            )
+        return (
+            "【官阶职掌】你乃七品亲民知县，具体经手升堂审讯、勘验物证、约束差役并应付督抚上宪催逼。",
+            "60~120字的白话版本县大牢原始审讯笔录、用刑实况与差役索贿实情",
+            "你在本县大牢或衙门内背地里采取的行动（50字以内，如夜审囚犯、改录口供、私放游僧；若无额外动作填‘无’）",
+        )
 
     @classmethod
     def build_official_context(
@@ -107,18 +163,21 @@ class ContextAssembler:
         # L1: Identity, historical bio, relationships, and ONLY own province's ground truth & weather
         dist_li = PROVINCE_POST_LI.get(official.province, 2400)
         roundtrip = estimate_roundtrip_days(official.province, in_capital=official.in_capital, urgent=True)
-        postal_rule = (
-            "【京官奏对周期】你身在京师，可每日面君或随时递折，但亦须言之有物、拿出实策，严禁空洞敷衍。"
-            if official.in_capital
-            else f"【外省驿程周期与反“滑跪”实干铁律】{official.province}距京师约 {dist_li} 华里，八百里驿传往返并地方查办动辄需 {roundtrip} 日上下，绝不可因遭皇上申饬就只回一封“奴才/微臣知罪、请皇上放心”的空洞滑跪折！凡上奏必先在地方办出实质动作，以≥80%篇幅写明：连日已办成的具体举措、新查获的人证/口供矛盾/邻省线索，或两条利弊权衡的具体请旨方案；严禁无实质推进的空洞认错。面对圣怒须基于自身利害现实周旋（据律辩解、以漕运/军需/地方安稳反向进言、甩锅邻省或抛出下属顶罪），不得轻易放弃立场。"
-        )
+        office_scope, raw_evidence_hint, secret_action_hint = cls._build_rank_mandate(official)
+        if official.in_capital:
+            postal_rule = "【京师办差节律】你身在京师，承旨后须经查档、同僚商议或核对部院文书方能具折覆奏（通常需1~3日），凡事须立足当前真实日期与已抵京的确凿文书。"
+        elif official.id in ("aligun", "you_bashi"):
+            postal_rule = f"【专差驿程与本职铁律】{official.province}距京师约 {dist_li} 华里，八百里驿传往返并地方调度动辄需 {roundtrip} 日上下。凡上奏须紧扣军务/盐政本职，以实事、粮饷/盐课数额与可裁断方案为主，严禁空洞滑跪。"
+        else:
+            postal_rule = f"【外省驿程周期与反“滑跪”实干铁律】{official.province}距京师约 {dist_li} 华里，八百里驿传往返并地方查办动辄需 {roundtrip} 日上下，绝不可因遭皇上申饬就只回一封“奴才/微臣知罪、请皇上放心”的空洞滑跪折！凡上奏必先在地方办出实质动作，以≥80%篇幅写明：连日已办成的具体举措、新查获的人证/口供矛盾/邻省线索，或两条利弊权衡的具体请旨方案；严禁无实质推进的空洞认错。面对圣怒须基于自身利害现实周旋（据律辩解、以漕运/军需/地方安稳反向进言、甩锅邻省或抛出下属顶罪），不得轻易放弃立场。"
         l1_text = (
             f"你是【{official.name}】，现任【{official.title}】（属{official.faction}，当前官职状态：{official.career_status}）。\n"
             f"【称谓铁律】上奏及面君须严格自称「{official.self_address}」，切勿混用「奴才」与「微臣」。\n"
+            f"{office_scope}\n"
             f"{postal_rule}\n"
-            + (f"【你的生平小传（截至乾隆三十三年五月）】\n{official.historical_bio}\n\n" if official.historical_bio else "")
+            + (f"【你的生平小传（截至乾隆三十三年）】\n{official.historical_bio}\n\n" if official.historical_bio else "")
             + f"【人设与仕途处境】\n{official.soul}\n\n"
-            f"【你所在省区的真实天时、钱粮兵备与民情（他省实情你并不完全知晓）】\n{prov_block}\n\n"
+            + (f"{prov_block}\n\n" if official.in_capital else f"【你所在省区的真实天时、钱粮兵备与民情（他省实情你并不完全知晓）】\n{prov_block}\n\n")
             + (f"{county_block}\n\n" if county_block else "")
             + f"【统属关系与官场利害】\n{rel_block}"
         )
@@ -140,33 +199,45 @@ class ContextAssembler:
 
         secrets_lines = [f"- {s}" for s in official.private_secrets] or ["（暂无隐秘内情）"]
         memory_lines = [f"- {mem}" for mem in official.memory[-10:]] or ["（暂无近期记忆）"]
+        attr_lines = [f"- {k}：{v}" for k, v in official.attributes.items()]
 
         l2_text = (
             "【唯有你知晓的隐秘内情（他官绝不知情）】\n" + "\n".join(secrets_lines) + "\n\n"
-            "【你密闻或亲历的局部事实（《天意簿》私密记录，按时间顺序）】\n" + ("\n".join(priv_ledger) if priv_ledger else "（暂无）") + "\n\n"
-            "【你经手或奉旨密阅的密折与朱批（按时间顺序）】\n" + ("\n".join(priv_mem_lines) if priv_mem_lines else "（暂无）") + "\n\n"
+            + ("【你当前的暗中处境与附加属性（天意定格）】\n" + "\n".join(attr_lines) + "\n\n" if attr_lines else "")
+            + "【你密闻或亲历的局部事实（《天意簿》私密记录，按时间顺序）】\n" + ("\n".join(priv_ledger) if priv_ledger else "（暂无）") + "\n\n"
+            "【你经手或奉旨密阅的奏折与朱批（按时间顺序）】\n" + ("\n".join(priv_mem_lines) if priv_mem_lines else "（暂无）") + "\n\n"
             "【你的个人记忆轨迹】\n" + "\n".join(memory_lines)
         )
 
-        # L3: Immediate task + dual-language output tags (both vernacular & classical)
+        # L3: Composable free-will action toolkit (TIANYI_ACTION + optional SEND_MEMORIAL + MEMORY_NOTE)
         l3_text = (
+            f"【当前真实日期】{world.date_label}（第 {world.day} 日）\n"
             f"【本次触发事件】\n{trigger_event}\n\n"
-            "【回复规则与格式要求】\n"
-            "1. 严格站在你的立场与私心出发：你可以真实执行皇命、阳奉阴违、甩锅邻省、参劾同僚、抛出下属顶罪或暗中灭口/放人；**严禁空洞滑跪认错，正文须以≥80%篇幅汇报实质进展、新证据或可裁断的具体方案**。\n"
-            "2. 严禁虚构不存在的官职人物，严禁提及你不知道的他官未公开密折。\n"
-            "3. 必须承接你此前的奏折、皇上朱批、现行政策与个人记忆，保持前后文逻辑一致，不得无故推翻或遗忘前事。\n"
-            "4. **必须文白两版兼备**：每一份奏折都要在单次回复中同时提供「白话版」与「清代文言版」（语义完全对应），以便皇上随时切换阅览。\n"
-            "5. `<SECRET_ACTION>` 必须写明具体可被《天意簿》裁决并改变局势的地面行动（严禁填空话）。\n"
-            "6. 必须严格使用以下 XML 标签格式输出：\n"
-            "<CHANNEL>密折 或 明发奏折</CHANNEL>\n"
-            "<TITLE>15字以内的白话奏折标题</TITLE>\n"
-            "<CLASSICAL_TITLE>15字以内的清代文言奏折标题</CLASSICAL_TITLE>\n"
-            "<IMPRESSION_TAG>4字以内的呈报定调（如：奏称安谧 / 严查缉拿 / 急报获犯 / 联名劝谏）</IMPRESSION_TAG>\n"
-            "<CONTENT>140~220字的自然流畅白话奏折正文（保留皇上/奴才/微臣等称谓，严禁心理和神态描写）</CONTENT>\n"
-            "<CLASSICAL_CONTENT>140~220字的典雅清代奏折文言正文（与白话正文内容一致）</CLASSICAL_CONTENT>\n"
-            "<RAW_EVIDENCE>60~120字的白话版底层真实审讯/地方记录（供皇上密查核对）</RAW_EVIDENCE>\n"
-            "<CLASSICAL_RAW_EVIDENCE>60~120字的文言版底层真实审讯/地方记录</CLASSICAL_RAW_EVIDENCE>\n"
-            "<SECRET_ACTION>你背地里实际下令采取的地面行动（50字以内，如‘暗令德清知县夜审李阿二别留活口’或‘在城门张贴辟谣告示并释放剃头匠’；若无额外行动填‘无’）</SECRET_ACTION>\n"
+            "【你的自由行动与组合工具箱】\n"
+            "你不必每次都强行给皇上写奏折！请站在你的官阶职掌、立场与私心出发，自由组合以下工具（上折完全可选）：\n"
+            "1. **工具一 · 向「天意爷」提交自由行动（`<TIANYI_ACTION>`，可提交 0~3 条）**：\n"
+            f"   - {secret_action_hint}\n"
+            "   - 你可自由描述任何举措（如：给某同僚或下属写密信、在军机处密会某大臣、派亲信查访/压案/放人、调拨银粮兵丁、张贴或撤除告示等）。\n"
+            "   - 所有 `<TIANYI_ACTION>` 皆交给「天意」统一裁决：由天意决定能否发生、何时生效（同城当场或按驿程延迟），以及把消息注入给哪些知情官员的上下文。\n"
+            "2. **工具二 · 上折 / 回奏皇帝（`<SEND_MEMORIAL>...</SEND_MEMORIAL>`，完全可选）**：\n"
+            "   - 只有当你认为确有必要向皇上奏报、请旨、辩解或参劾时，才输出 `<SEND_MEMORIAL>` 块；若决定暂不惊动圣驾（例如仅给同僚写密信、暗中办差或静观其变），**直接省略 `<SEND_MEMORIAL>` 或输出 `<NO_MEMORIAL/>` 即可**。\n"
+            "   - 若选择上折：必须文白两版兼备，正文须以≥80%篇幅写明实质进展、新证据或可裁断的具体方案，严禁空洞滑跪。\n"
+            "3. **严守真实时序与信息边界**：凡外省发往京师或跨省调拨的文书、人犯、银饷，只有在上方公开事实或你经手密档中明确记载今日或此前已抵达者，方可视为已到；严禁虚构不存在的官职或提及你不知晓的他官密折。\n"
+            "4. **工具三 · 记入个人记忆（`<MEMORY_NOTE>`，可选）**。\n\n"
+            "【输出格式（按需组合以下 XML 标签）】\n"
+            "<!-- 若有向天意提交的行动（可写 0~3 个，每条单独一个标签）： -->\n"
+            "<TIANYI_ACTION>写明具体行动对象、内容与意图（如：给富尼汉写密信，嘱其暂缓起解蔡廷章，候东昌覆供核对后再议）</TIANYI_ACTION>\n\n"
+            "<!-- 若决定暂不上折惊动皇上，输出 <NO_MEMORIAL/>；若决定上折，请完整输出： -->\n"
+            "<SEND_MEMORIAL>\n"
+            "  <CHANNEL>密折 或 明发奏折</CHANNEL>\n"
+            "  <TITLE>15字以内的白话奏折标题</TITLE>\n"
+            "  <CLASSICAL_TITLE>15字以内的清代文言奏折标题</CLASSICAL_TITLE>\n"
+            "  <IMPRESSION_TAG>4字以内的呈报定调（如：奏称安谧 / 严查缉拿 / 急报获犯 / 联名劝谏）</IMPRESSION_TAG>\n"
+            "  <CONTENT>140~220字的自然流畅白话奏折正文（保留皇上/奴才/微臣等称谓，严禁心理和神态描写）</CONTENT>\n"
+            "  <CLASSICAL_CONTENT>140~220字的典雅清代奏折文言正文（与白话正文内容一致）</CLASSICAL_CONTENT>\n"
+            f"  <RAW_EVIDENCE>{raw_evidence_hint}</RAW_EVIDENCE>\n"
+            "  <CLASSICAL_RAW_EVIDENCE>60~120字的文言版底层真实记录/密情</CLASSICAL_RAW_EVIDENCE>\n"
+            "</SEND_MEMORIAL>\n\n"
             "<MEMORY_NOTE>一句话记入你自己的记忆</MEMORY_NOTE>"
         )
 
@@ -237,9 +308,11 @@ class ContextAssembler:
             if world.language_style == "vernacular"
             else "【语言风格：文言】言辞须庄重得体、符合清代大臣御前奏对文言口吻。"
         )
+        office_scope, _, _ = cls._build_rank_mandate(official)
         compendium_brief = world.empire_compendium.prompt_brief.strip()
         system_prompt = (
-            f"你正在大清乾清宫御前朝堂上奉旨奏对。你的身份是【{official.name}】（{official.title}，{official.faction}，状态：{official.career_status}）。\n"
+            f"你正在大清乾清宫御前朝堂上奉旨奏对（当前时维：{world.date_label}，第 {world.day} 日）。你的身份是【{official.name}】（{official.title}，{official.faction}，状态：{official.career_status}）。\n"
+            f"{office_scope}\n"
             + (f"{compendium_brief}\n" if compendium_brief else "")
             + f"【大清国库与财赋底盘】{economy_line}\n"
             + (f"【你的生平小传】{official.historical_bio}\n" if official.historical_bio else "")

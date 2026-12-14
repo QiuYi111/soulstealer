@@ -22,6 +22,7 @@ from internal.engine.models import (
     OfficialState,
     ProvinceImpression,
     ProvinceTruth,
+    ScheduledWorldEvent,
     TianyiEntry,
     WorldState,
     estimate_roundtrip_days,
@@ -58,6 +59,14 @@ def format_qing_date(day: int) -> str:
 def _extract_tag(text: str, tag: str) -> str:
     m = re.search(rf"<{tag}>(.*?)</{tag}>", text, flags=re.DOTALL | re.IGNORECASE)
     return m.group(1).strip() if m else ""
+
+
+def _extract_all_tags(text: str, tag: str) -> List[str]:
+    return [
+        m.strip()
+        for m in re.findall(rf"<{tag}>(.*?)</{tag}>", text, flags=re.DOTALL | re.IGNORECASE)
+        if m.strip()
+    ]
 
 
 PROVINCE_TRAVEL_DAYS: Dict[str, int] = {
@@ -158,16 +167,15 @@ class GameEngine:
             pending_tasks=0,
             court=CourtSessionState(),
         )
-        capital_official_ids = {"fuheng", "liutongxun", "aligun"}
+        capital_official_ids = {"fuheng", "liutongxun", "zhao_you"}
         for o in world.officials.values():
-            if o.id in capital_official_ids:
-                o.in_capital = True
+            o.in_capital = o.id in capital_official_ids
         return world
 
     def _ensure_capital_flags(self) -> None:
         if not any(o.in_capital for o in self.world.officials.values()):
             for o in self.world.officials.values():
-                if o.id in {"fuheng", "liutongxun", "aligun"}:
+                if o.id in {"fuheng", "liutongxun", "zhao_you"}:
                     o.in_capital = True
 
     def _process_summon_arrivals(self) -> List[OfficialState]:
@@ -210,30 +218,46 @@ class GameEngine:
         reply_to_id: Optional[str] = None,
         category: str = "危机",
         respect_distance: bool = True,
+        delay_overrides: Optional[Dict[str, int]] = None,
+        reason_overrides: Optional[Dict[str, str]] = None,
+        summary_overrides: Optional[Dict[str, str]] = None,
     ) -> List[str]:
-        """Wake in-capital officials immediately; queue out-of-capital officials with post-road courier delay."""
+        """Queue official replies with realistic capital (1-3d) or post-road delays; never 0-day instant when respect_distance=True."""
         immediate: List[str] = []
+        d_over = delay_overrides or {}
+        r_over = reason_overrides or {}
+        s_over = summary_overrides or {}
         for oid in official_ids:
             off = self.world.officials.get(oid)
             if not off:
                 continue
-            if not respect_distance or off.in_capital:
+            if not respect_distance:
                 if oid not in immediate:
                     immediate.append(oid)
                 continue
-            delay = estimate_roundtrip_days(
-                off.province,
-                in_capital=off.in_capital,
-                urgent=(category in ("危机", "互参")),
-                weather_delay=self.store.get_weather_courier_delay(off.province),
-            )
+            if off.in_capital:
+                delay = max(1, min(5, int(d_over.get(oid, 1))))
+                reason = r_over.get(oid) or "京师核查拟旨候奏"
+            else:
+                min_postal = estimate_roundtrip_days(
+                    off.province,
+                    in_capital=off.in_capital,
+                    urgent=(category in ("危机", "互参")),
+                    weather_delay=self.store.get_weather_courier_delay(off.province),
+                )
+                delay = max(min_postal, int(d_over.get(oid, min_postal)))
+                reason = r_over.get(oid) or "驿道往返办差覆奏"
+
+            eff_summary = s_over.get(oid) or trigger_summary
             existing = next(
                 (d for d in self.world.pending_dispatches if d.target_official_id == oid),
                 None,
             )
             if existing:
                 if not (ledger_entry_id and existing.ledger_entry_id == ledger_entry_id):
-                    existing.summary = f"{existing.summary}\n【续接新旨/新情】{trigger_summary}"
+                    existing.summary = f"{existing.summary}\n【续接新旨/新情】{eff_summary}"
+                    if reason:
+                        existing.reason = reason
                     if reply_to_id:
                         existing.reply_to_id = reply_to_id
                     if ledger_entry_id:
@@ -244,7 +268,8 @@ class GameEngine:
                         id=self._new_entry_id(),
                         target_official_id=oid,
                         deliver_day=self.world.day + delay,
-                        summary=trigger_summary,
+                        summary=eff_summary,
+                        reason=reason,
                         category=category,  # type: ignore[arg-type]
                         reply_to_id=reply_to_id,
                         ledger_entry_id=ledger_entry_id,
@@ -253,12 +278,146 @@ class GameEngine:
         self.store.sync_dispatches(self.world)
         return immediate
 
+    def _materialize_scheduled_events(self, spawn_background: bool = True) -> List[ScheduledWorldEvent]:
+        """Materialize up to 3 due scheduled_events per batch (keeping excess queued)."""
+        due_events: List[ScheduledWorldEvent] = []
+        remaining: List[ScheduledWorldEvent] = []
+        for ev in self.world.scheduled_events:
+            if ev.trigger_day <= self.world.day and (not spawn_background or len(due_events) < 3 or not ev.notify_agents):
+                due_events.append(ev)
+            else:
+                remaining.append(ev)
+        self.world.scheduled_events = remaining
+        if not due_events:
+            return []
+
+        wake_pairs: List[tuple[str, str]] = []
+        for ev in due_events:
+            entry = TianyiEntry(
+                id=self._new_entry_id(),
+                day=self.world.day,
+                date_label=self.world.date_label,
+                kind="world_evolution",
+                actor=ev.actor,
+                location=ev.location,
+                summary=ev.summary,
+                visible_to=list(ev.visible_to or ["ALL"]),
+                notify_agents=list(ev.notify_agents),
+                feasibility=ev.feasibility,
+            )
+            self._record_ledger_entry(entry)
+            if ev.treasury_delta_wan:
+                self.world.treasury_silver_wan = max(0, self.world.treasury_silver_wan + int(ev.treasury_delta_wan))
+            for pname, pdata in (ev.province_updates or {}).items():
+                if pname not in self.world.tianyi_provinces or not isinstance(pdata, dict):
+                    continue
+                target = self.world.tianyi_provinces[pname]
+                if pdata.get("weather"):
+                    target.weather = str(pdata["weather"])
+                if pdata.get("road_status"):
+                    target.road_status = str(pdata["road_status"])
+                if isinstance(pdata.get("silver_delta"), (int, float)):
+                    target.silver_taels = max(0, target.silver_taels + int(pdata["silver_delta"]))
+                if isinstance(pdata.get("grain_delta"), (int, float)):
+                    target.grain_shi = max(0, target.grain_shi + int(pdata["grain_delta"]))
+                if pdata.get("ground_truth"):
+                    target.ground_truth = str(pdata["ground_truth"])
+                if isinstance(pdata.get("active_rumors"), list):
+                    target.active_rumors = [str(r) for r in pdata["active_rumors"][:5]]
+                self.store.upsert_province(target)
+            for au in ev.attribute_updates or []:
+                if isinstance(au, dict):
+                    self.tianyi.apply_attribute_update(
+                        self.world,
+                        str(au.get("target_type") or ""),
+                        str(au.get("target_id") or ""),
+                        str(au.get("key") or ""),
+                        None if au.get("value") is None else str(au.get("value")),
+                    )
+            for oid in ev.notify_agents:
+                if oid in self.world.officials:
+                    wake_pairs.append((oid, ev.summary))
+
+        if wake_pairs and spawn_background:
+            async def _sched_runner() -> None:
+                self.world.pending_tasks += 1
+                self._broadcast({"type": "pending_update", "pending_tasks": self.world.pending_tasks})
+                try:
+                    await asyncio.gather(
+                        *[
+                            self._run_official_reaction(oid, summary, category="危机")
+                            for oid, summary in wake_pairs[:3]
+                        ]
+                    )
+                except Exception as exc:
+                    self._broadcast({"type": "bg_error", "official_id": "tianyi", "error": str(exc)})
+                finally:
+                    self.world.pending_tasks = max(0, self.world.pending_tasks - 1)
+                    self._broadcast({"type": "pending_update", "pending_tasks": self.world.pending_tasks})
+
+            task = asyncio.create_task(_sched_runner())
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+        return due_events
+
+    def _advance_clock(self, days: int, reason: str = "", spawn_background: bool = True) -> Dict[str, Any]:
+        """Advance the imperial calendar by N days and trigger all parallel arrivals & scheduled events."""
+        days = max(1, int(days))
+        self.world.day += days
+        self.world.date_label = format_qing_date(self.world.day)
+        self.world.turn_rescripted_count = 0
+        arrived = self._process_summon_arrivals()
+        mat = self._materialize_scheduled_events(spawn_background=spawn_background)
+        due = self._process_courier_arrivals(spawn_background=spawn_background)
+        self._autosave()
+        self._broadcast({
+            "type": "time_advanced",
+            "days": days,
+            "day": self.world.day,
+            "date_label": self.world.date_label,
+            "reason": reason,
+        })
+        self._broadcast({"type": "state_update", "reason": "time_advance"})
+        return {"days": days, "arrived": len(arrived), "materialized": len(mat), "delivered": len(due)}
+
+    def _maybe_auto_advance(
+        self,
+        tianyi_days: int = 0,
+        tianyi_reason: str = "",
+        spawn_background: bool = True,
+    ) -> int:
+        """When the Emperor's desk is clear and no other background tasks are racing, let Tianyi advance time."""
+        pending_m = sum(1 for m in self.world.memorials if m.status not in ("rescripted", "archived"))
+        if pending_m > 0 or self.world.pending_tasks > 1:
+            return 0
+        upcoming_days = [d.deliver_day for d in self.world.pending_dispatches] + [
+            ev.trigger_day for ev in self.world.scheduled_events
+        ]
+        if not upcoming_days:
+            return 0
+        next_due_day = min(upcoming_days)
+        gap = next_due_day - self.world.day
+        if tianyi_days > 0:
+            delta = min(max(1, tianyi_days), 5)
+        elif 1 <= gap <= 3:
+            delta = gap
+        else:
+            delta = 0
+        if delta > 0:
+            self._advance_clock(
+                delta,
+                reason=tianyi_reason or "御案已清，光阴推移以候回音",
+                spawn_background=spawn_background,
+            )
+        return delta
+
     def _process_courier_arrivals(self, spawn_background: bool = True) -> List[CourierDispatch]:
-        """Deliver due post-road dispatches once world.day reaches deliver_day."""
+        """Deliver up to 3 due dispatches per batch (keeping excess in pending_dispatches instead of dropping)."""
         due: List[CourierDispatch] = []
         remaining: List[CourierDispatch] = []
         for d in self.world.pending_dispatches:
-            if d.deliver_day <= self.world.day:
+            if d.deliver_day <= self.world.day and (not spawn_background or len(due) < 3):
                 due.append(d)
             else:
                 remaining.append(d)
@@ -310,8 +469,9 @@ class GameEngine:
         data.pop("tianyi_ledger", None)
         data.pop("tianyi_provinces", None)
         data.pop("pending_dispatches", None)
+        data.pop("scheduled_events", None)
         data["has_autosave"] = (self.saves_dir / "_autosave.json").exists()
-        pending_m = sum(1 for m in self.world.memorials if m.status != "rescripted")
+        pending_m = sum(1 for m in self.world.memorials if m.status not in ("rescripted", "archived"))
         unread_m = sum(1 for m in self.world.memorials if m.status == "unread")
         summon_transit = sum(1 for o in self.world.officials.values() if o.summon_arrive_day is not None)
         data["pending_memorials_count"] = pending_m
@@ -325,6 +485,10 @@ class GameEngine:
                 "province": self.world.officials[d.target_official_id].province
                 if d.target_official_id in self.world.officials
                 else "",
+                "in_capital": bool(self.world.officials[d.target_official_id].in_capital)
+                if d.target_official_id in self.world.officials
+                else False,
+                "reason": d.reason or "",
                 "distance_li": PROVINCE_POST_LI.get(
                     self.world.officials[d.target_official_id].province, 2400
                 )
@@ -342,16 +506,20 @@ class GameEngine:
                 if not m.get("raw_evidence_unlocked"):
                     m["raw_evidence"] = ""
                     m["classical_raw_evidence"] = ""
-        # Also hide private secrets & private memories of officials from player UI
+        # Also hide private secrets, memories & Tianyi attributes of officials from player UI
+        data.pop("attributes", None)
         for o in data.get("officials", {}).values():
             o["private_secrets"] = []
             o["memory"] = []
+            o["attributes"] = {}
             o["travel_days"] = PROVINCE_TRAVEL_DAYS.get(o.get("province", ""), 10)
             o["roundtrip_days"] = estimate_roundtrip_days(
                 o.get("province", ""),
                 in_capital=bool(o.get("in_capital")),
                 urgent=True,
             )
+        for c in data.get("counties", {}).values():
+            c["attributes"] = {}
         return data
 
     def _autosave(self) -> None:
@@ -364,6 +532,8 @@ class GameEngine:
         for t in list(self._tasks):
             t.cancel()
         self._tasks.clear()
+        self._next_entry_seq = 10
+        self.tianyi._seq = 10
         self.world = self._load_initial_world()
         self.store.sync_from_world(self.world)
         self._broadcast({"type": "state_update", "reason": "reset"})
@@ -411,10 +581,12 @@ class GameEngine:
                 return m
         raise KeyError(f"Memorial {memorial_id} not found")
 
-    def _update_emperor_province(self, province: str, status_tag: str, summary: str) -> None:
-        """Update Emperor's impression of a province while preserving its gazetteer bio."""
+    def _update_emperor_province(self, province: str, status_tag: str, summary: str, preserve_audit: bool = False) -> None:
+        """Update Emperor's impression of a province while preserving its gazetteer bio (and optional audit flag)."""
         existing = self.world.emperor_provinces.get(province)
         if not existing:
+            return
+        if preserve_audit and existing.status_tag == "密查有异" and status_tag != "密查有异":
             return
         self.world.emperor_provinces[province] = ProvinceImpression(
             name=province,
@@ -468,6 +640,36 @@ class GameEngine:
         self._broadcast({"type": "state_update", "reason": "audit", "memorial_id": memorial_id})
         return m
 
+    @staticmethod
+    def _is_passive_rescript(text: str) -> bool:
+        cleaned = re.sub(r"[\s。！？，、；：「」『』“”\"']+", "", text.strip())
+        return cleaned in {"览", "知道了", "阅", "准", "可", "如议", "照议行", "依议", "甚好", "好", "已阅"}
+
+    def archive_memorial(self, memorial_id: str, spawn_background: bool = True) -> Memorial:
+        """Archive/shelve a memorial without sending a rescript (留中存案)."""
+        m = self._get_memorial(memorial_id)
+        m.status = "archived"
+        m.is_new = False
+        self.world.turn_rescripted_count += 1
+        self._record_ledger_entry(
+            TianyiEntry(
+                id=self._new_entry_id(),
+                day=self.world.day,
+                date_label=self.world.date_label,
+                kind="imperial_order",
+                actor="乾隆皇帝",
+                location="京师",
+                summary=f"皇上阅罢{m.author_name}《{m.title}》，未下朱批，留中存案。",
+                visible_to=[],
+                notify_agents=[],
+            )
+        )
+        self._autosave()
+        self._broadcast({"type": "state_update", "reason": "archive", "memorial_id": memorial_id})
+        if spawn_background and self.world.pending_tasks == 0:
+            self._maybe_auto_advance(spawn_background=True)
+        return m
+
     def submit_rescript(
         self,
         memorial_id: str,
@@ -508,12 +710,13 @@ class GameEngine:
         self._broadcast({"type": "state_update", "reason": "rescript", "memorial_id": memorial_id})
 
         if spawn_background:
-            must_wake = []
-            if m.author_id in self.world.officials:
-                must_wake.append(m.author_id)
-            for fid in forward_ids:
-                if fid not in must_wake:
-                    must_wake.append(fid)
+            must_wake: List[str] = []
+            if forward_ids or not self._is_passive_rescript(m.rescript):
+                if m.author_id in self.world.officials:
+                    must_wake.append(m.author_id)
+                for fid in forward_ids:
+                    if fid not in must_wake:
+                        must_wake.append(fid)
             self._spawn_tianyi_and_dispatch(
                 entry,
                 must_wake=must_wake,
@@ -579,13 +782,30 @@ class GameEngine:
 
         async def _runner() -> None:
             try:
-                tianyi_notify = await self.tianyi.adjudicate_event(
+                adj_result = await self.tianyi.adjudicate_event(
                     self.world, self.llm, trigger_entry, chain_depth=0
                 )
                 self.world.last_llm_source = getattr(self.llm, "last_source", "unknown")
 
-                wake_candidates: List[str] = []
-                for oid in (must_wake or []) + tianyi_notify:
+                delay_overrides: Dict[str, int] = {}
+                reason_overrides: Dict[str, str] = {}
+                summary_overrides: Dict[str, str] = {}
+                wake_candidates: List[str] = list(must_wake or [])
+
+                for item in adj_result.scheduled_dispatches:
+                    oid = str(item.get("official_id") or "")
+                    if oid not in self.world.officials:
+                        continue
+                    if oid not in wake_candidates:
+                        wake_candidates.append(oid)
+                    if item.get("delay_days"):
+                        delay_overrides[oid] = int(item["delay_days"])
+                    if item.get("reason"):
+                        reason_overrides[oid] = str(item["reason"])
+                    if item.get("summary"):
+                        summary_overrides[oid] = str(item["summary"])
+
+                for oid in adj_result.notify_agents:
                     if oid in self.world.officials and oid not in wake_candidates:
                         wake_candidates.append(oid)
 
@@ -596,9 +816,11 @@ class GameEngine:
                     reply_to_id=reply_to_id,
                     category="互参" if (forward_ids and any(fid in wake_candidates for fid in forward_ids)) else "危机",
                     respect_distance=respect_distance,
+                    delay_overrides=delay_overrides,
+                    reason_overrides=reason_overrides,
+                    summary_overrides=summary_overrides,
                 )
 
-                # Concurrently wake in-capital / immediate officials
                 if immediate_ids:
                     await asyncio.gather(
                         *[
@@ -611,6 +833,14 @@ class GameEngine:
                             for oid in immediate_ids[:3]
                         ]
                     )
+
+                if not evolve_world and respect_distance:
+                    self._maybe_auto_advance(
+                        tianyi_days=adj_result.advance_days,
+                        tianyi_reason=adj_result.advance_reason,
+                        spawn_background=True,
+                    )
+                    self._broadcast({"type": "state_update", "reason": "tianyi_schedule"})
 
                 if evolve_world:
                     evolved_notify = await self.tianyi.advance_five_days(self.world, self.llm)
@@ -655,32 +885,46 @@ class GameEngine:
         raw_resp = await self.llm.complete(ctx["system_prompt"], ctx["user_prompt"], temperature=0.8)
         self.world.last_llm_source = getattr(self.llm, "last_source", "unknown")
 
-        memorial, secret_action = self._ingest_official_output(
+        memorial, tianyi_actions = self._ingest_official_output(
             official_id=official_id,
             raw_output=raw_resp,
             reply_to_id=reply_to_id,
             default_category=category,
         )
-        self._broadcast({"type": "new_memorial", "memorial": memorial.model_dump()})
+        if memorial is not None:
+            self._broadcast({"type": "new_memorial", "memorial": memorial.model_dump()})
+        else:
+            self._broadcast({"type": "state_update", "reason": "official_action"})
 
-        # Post-Reply Hook: asynchronously feed official's real ground action back into Tianyi without blocking
-        if secret_action and secret_action not in ("无", "暂无", "none", "None"):
+        # Post-Reply Hook: asynchronously feed official's submitted actions back into Tianyi
+        if tianyi_actions:
             off = self.world.officials[official_id]
+            action_summary = "；".join(tianyi_actions)
             action_entry = TianyiEntry(
                 id=self._new_entry_id(),
                 day=self.world.day,
                 date_label=self.world.date_label,
                 kind="official_action",
                 actor=off.name,
-                location=off.province,
-                summary=f"{off.name}背地里采取了实际行动：{secret_action}",
+                location="京师" if off.in_capital else off.province,
+                summary=f"{off.name}向天意提交行动：{action_summary}",
                 visible_to=[official_id],
                 notify_agents=[],
             )
             self._record_ledger_entry(action_entry)
-            t_hook = asyncio.create_task(
-                self.tianyi.adjudicate_event(self.world, self.llm, action_entry, chain_depth=1)
-            )
+
+            async def _hook_runner() -> None:
+                self.world.pending_tasks += 1
+                self._broadcast({"type": "pending_update", "pending_tasks": self.world.pending_tasks})
+                try:
+                    await self.tianyi.adjudicate_event(self.world, self.llm, action_entry, chain_depth=1)
+                except Exception as exc:
+                    self._broadcast({"type": "bg_error", "official_id": "tianyi", "error": str(exc)})
+                finally:
+                    self.world.pending_tasks = max(0, self.world.pending_tasks - 1)
+                    self._broadcast({"type": "pending_update", "pending_tasks": self.world.pending_tasks})
+
+            t_hook = asyncio.create_task(_hook_runner())
             self._tasks.add(t_hook)
             t_hook.add_done_callback(self._tasks.discard)
 
@@ -690,44 +934,72 @@ class GameEngine:
         raw_output: str,
         reply_to_id: Optional[str] = None,
         default_category: str = "危机",
-    ) -> tuple[Memorial, str]:
+    ) -> tuple[Optional[Memorial], List[str]]:
         official = self.world.officials[official_id]
 
-        ch_raw = _extract_tag(raw_output, "CHANNEL")
-        channel = "明发奏折" if "明" in ch_raw else "密折"
-        title = _extract_tag(raw_output, "TITLE") or f"{official.name}再奏地方情形折"
-        classical_title = _extract_tag(raw_output, "CLASSICAL_TITLE") or title
-        impression_tag = _extract_tag(raw_output, "IMPRESSION_TAG") or ("严查缉拿" if "严" in title else "续报情形")
-        content = _extract_tag(raw_output, "CONTENT")
-        if not content and "<CONTENT>" in raw_output:
-            after_start = raw_output.split("<CONTENT>", 1)[1]
-            content = re.split(r"</?(?:CLASSICAL_CONTENT|RAW_EVIDENCE|CLASSICAL_RAW_EVIDENCE|SECRET_ACTION|MEMORY_NOTE|IMPRESSION_TAG|CHANNEL|TITLE|CLASSICAL_TITLE)>", after_start, maxsplit=1)[0].strip()
-        if not content:
-            stripped = re.sub(r"<[A-Z_]+>.*?</[A-Z_]+>", "", raw_output, flags=re.DOTALL).strip()
-            content = re.sub(r"</?[A-Z_]+>", "", stripped).strip() or "（该折墨迹模糊，驿马送达时字句略有残缺。）"
-        classical_content = _extract_tag(raw_output, "CLASSICAL_CONTENT") or content
-        raw_evidence = _extract_tag(raw_output, "RAW_EVIDENCE") or "（地方大牢与保甲原始记录尚待进一步密查核实。）"
-        classical_raw_evidence = _extract_tag(raw_output, "CLASSICAL_RAW_EVIDENCE") or raw_evidence
-        secret_action = _extract_tag(raw_output, "SECRET_ACTION")
+        raw_actions = _extract_all_tags(raw_output, "TIANYI_ACTION")
+        legacy_secret = _extract_tag(raw_output, "SECRET_ACTION")
+        if legacy_secret:
+            raw_actions.append(legacy_secret)
+        actions = [
+            a
+            for a in raw_actions
+            if a and re.sub(r"[。！？.、\s]+$", "", a) not in ("无", "暂无", "none", "None", "无额外行动", "无额外动作", "暂无额外行动", "暂无额外动作")
+        ]
         mem_note = _extract_tag(raw_output, "MEMORY_NOTE")
+
+        mem_block = _extract_tag(raw_output, "SEND_MEMORIAL")
+        has_no_memorial = bool(re.search(r"<NO_MEMORIAL\s*/?>", raw_output, flags=re.IGNORECASE))
+        parse_target = mem_block if mem_block else ("" if has_no_memorial else raw_output)
+        has_content = bool(_extract_tag(parse_target, "CONTENT") or "<CONTENT>" in parse_target)
+
+        if not mem_block and not has_content:
+            if mem_note:
+                official.memory.append(f"[{self.world.date_label}] {mem_note}")
+            elif actions:
+                official.memory.append(f"[{self.world.date_label}] 暂未上折，暗中行事：{'；'.join(actions)[:80]}")
+            self._autosave()
+            return None, actions
+
+        ch_raw = _extract_tag(parse_target, "CHANNEL")
+        channel = "明发奏折" if "明" in ch_raw else "密折"
+        title = _extract_tag(parse_target, "TITLE") or f"{official.name}再奏地方情形折"
+        classical_title = _extract_tag(parse_target, "CLASSICAL_TITLE") or title
+        impression_tag = _extract_tag(parse_target, "IMPRESSION_TAG") or ("严查缉拿" if "严" in title else "续报情形")
+        content = _extract_tag(parse_target, "CONTENT")
+        if not content and "<CONTENT>" in parse_target:
+            after_start = parse_target.split("<CONTENT>", 1)[1]
+            content = re.split(
+                r"</?(?:CLASSICAL_CONTENT|RAW_EVIDENCE|CLASSICAL_RAW_EVIDENCE|SECRET_ACTION|TIANYI_ACTION|MEMORY_NOTE|IMPRESSION_TAG|CHANNEL|TITLE|CLASSICAL_TITLE|SEND_MEMORIAL)>",
+                after_start,
+                maxsplit=1,
+            )[0].strip()
+        if not content:
+            stripped = re.sub(r"<[A-Z_]+>.*?</[A-Z_]+>", "", parse_target, flags=re.DOTALL).strip()
+            content = re.sub(r"</?[A-Z_]+>", "", stripped).strip() or "（该折墨迹模糊，驿马送达时字句略有残缺。）"
+        classical_content = _extract_tag(parse_target, "CLASSICAL_CONTENT") or content
+        raw_evidence = _extract_tag(parse_target, "RAW_EVIDENCE") or "（地方大牢与保甲原始记录尚待进一步密查核实。）"
+        classical_raw_evidence = _extract_tag(parse_target, "CLASSICAL_RAW_EVIDENCE") or raw_evidence
 
         if mem_note:
             official.memory.append(f"[{self.world.date_label}] {mem_note}")
         else:
             official.memory.append(f"[{self.world.date_label}] 呈递{channel}《{title}》")
 
-        # Update Emperor's impression of that province & county based ONLY on what was reported
-        if official.province in self.world.emperor_provinces:
+        # Update Emperor's impression of that province & county based ONLY on what was reported (preserve audit findings)
+        if official.province in self.world.emperor_provinces and not official.in_capital:
             self._update_emperor_province(
                 official.province,
                 impression_tag[:8],
                 f"{official.name}（{channel}）奏称：《{title}》。",
+                preserve_audit=True,
             )
         self._update_county_impression(
             official.province,
             official.county,
             impression_tag[:8],
             f"{official.name}奏称：《{title}》。",
+            preserve_audit=True,
         )
 
         memorial = Memorial(
@@ -754,13 +1026,17 @@ class GameEngine:
         )
         self.world.memorials.insert(0, memorial)
         self._autosave()
-        return memorial, secret_action
+        return memorial, actions
 
-    def _update_county_impression(self, province: str, county_name: str, tag: str, summary: str) -> None:
+    def _update_county_impression(
+        self, province: str, county_name: str, tag: str, summary: str, preserve_audit: bool = False
+    ) -> None:
         if not county_name:
             return
         for c in self.world.counties.values():
             if c.province == province and (c.name == county_name or c.prefecture == county_name):
+                if preserve_audit and c.known_tag == "密查有异" and tag != "密查有异":
+                    continue
                 c.known_tag = tag
                 c.known_summary = summary
 
@@ -796,6 +1072,7 @@ class GameEngine:
                 prov,
                 "常政急递",
                 f"{item['author_name']}呈报《{item['title']}》。",
+                preserve_audit=True,
             )
         if prov and item.get("county"):
             self._update_county_impression(
@@ -803,6 +1080,7 @@ class GameEngine:
                 item["county"],
                 "常政急递",
                 f"{item['author_name']}呈报《{item['title']}》。",
+                preserve_audit=True,
             )
         return routine_m
 
@@ -812,6 +1090,7 @@ class GameEngine:
         self.world.date_label = format_qing_date(self.world.day)
         self.world.turn_rescripted_count = 0
         self._process_summon_arrivals()
+        self._materialize_scheduled_events(spawn_background=spawn_background)
         self._process_courier_arrivals(spawn_background=spawn_background)
         self.world.ap = min(self.world.max_ap, self.world.ap + 3)
         self._inject_next_routine_memorial()
@@ -827,9 +1106,10 @@ class GameEngine:
                 try:
                     wake = await self.tianyi.advance_five_days(self.world, self.llm)
                     self.world.last_llm_source = getattr(self.llm, "last_source", "unknown")
+                    adv_trigger = f"时维{self.world.date_label}，近日地方天时与时局有变，请自行裁夺应对（可向天意提交行动，确有必要再上折）。"
                     immediate = self._enqueue_or_wake(
                         wake,
-                        trigger_summary=f"时维{self.world.date_label}，近日地方天时与民间风声有变，请据实（或按你盘算）具奏最新情形。",
+                        trigger_summary=adv_trigger,
                         category="危机",
                         respect_distance=True,
                     )
@@ -838,7 +1118,7 @@ class GameEngine:
                             *[
                                 self._run_official_reaction(
                                     oid,
-                                    f"时维{self.world.date_label}，近日地方天时与民间风声有变，请据实（或按你盘算）具奏最新情形。",
+                                    adv_trigger,
                                     category="危机",
                                 )
                                 for oid in immediate[:2]
@@ -873,6 +1153,8 @@ class GameEngine:
             "slot": clean,
             "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "next_memorial_seq": self._next_memorial_seq,
+            "next_entry_seq": self._next_entry_seq,
+            "tianyi_seq": self.tianyi._seq,
             "world": self.world.model_dump(),
         }
         with path.open("w", encoding="utf-8") as f:
@@ -908,6 +1190,8 @@ class GameEngine:
         with path.open("r", encoding="utf-8") as f:
             data = json.load(f)
         self._next_memorial_seq = int(data.get("next_memorial_seq", 10))
+        self._next_entry_seq = int(data.get("next_entry_seq", 10))
+        self.tianyi._seq = int(data.get("tianyi_seq", 10))
         self.world = WorldState(**data["world"])
         self._ensure_capital_flags()
         self.store.sync_from_world(self.world)
@@ -1409,6 +1693,7 @@ class GameEngine:
                 "historical_bio": off.historical_bio,
                 "private_secrets": off.private_secrets,
                 "memory": list(off.memory),
+                "attributes": dict(off.attributes),
                 "relationships": rels,
             })
 
@@ -1417,6 +1702,7 @@ class GameEngine:
             "day": self.world.day,
             "treasury_silver_wan": self.world.treasury_silver_wan,
             "ending": self.world.ending,
+            "empire_attributes": dict(self.world.attributes),
             "summary_metrics": {
                 "days": self.world.day,
                 "memorials_total": len(self.world.memorials),
@@ -1428,6 +1714,7 @@ class GameEngine:
             },
             "deception_comparisons": deception_comparisons,
             "provinces": provinces_truth,
+            "counties": [c.model_dump() for c in self.world.counties.values()],
             "ledger": ledger_items,
             "officials": officials_truth,
         }

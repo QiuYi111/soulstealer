@@ -348,18 +348,24 @@ def test_court_close_feeds_tianyi_and_courier_delay(tmp_path: Path):
         ledger_entry_id=entry.id,
         respect_distance=True,
     )
-    assert immediate == ["fuheng"]
-    assert len(engine.world.pending_dispatches) == 1
-    dispatch = engine.world.pending_dispatches[0]
-    assert dispatch.target_official_id == "yongde"
+    assert immediate == []
+    assert len(engine.world.pending_dispatches) == 2
+    fu_dispatch = next(d for d in engine.world.pending_dispatches if d.target_official_id == "fuheng")
+    dispatch = next(d for d in engine.world.pending_dispatches if d.target_official_id == "yongde")
+    assert fu_dispatch.deliver_day >= 2
     assert dispatch.deliver_day == 1 + expected_delay
 
-    # Advance before deliver_day -> still in transit
+    # Advance to fuheng's deliver_day -> fuheng delivered, yongde still in transit
+    engine.world.day = fu_dispatch.deliver_day
+    due_fu = engine._process_courier_arrivals(spawn_background=False)
+    assert [d.target_official_id for d in due_fu] == ["fuheng"]
+
+    # Advance before yongde's deliver_day -> still in transit
     engine.world.day = dispatch.deliver_day - 1
     assert engine._process_courier_arrivals(spawn_background=False) == []
     assert "yongde" not in entry.visible_to
 
-    # Reach deliver_day -> delivered, yongde gains visibility
+    # Reach yongde's deliver_day -> delivered, yongde gains visibility
     engine.world.day = dispatch.deliver_day
     due = engine._process_courier_arrivals(spawn_background=False)
     assert len(due) == 1
@@ -578,17 +584,22 @@ def test_historical_postal_cycle_batching_and_anti_groveling(tmp_path: Path) -> 
     assert "严禁" in yd_ctx["system_prompt"] and "实质" in yd_ctx["user_prompt"]
 
     async def _run() -> None:
-        # Rescript yongde (M-001) + copy in-capital fuheng: fuheng wakes immediately, yongde is queued
+        # Rescript yongde (M-001) + copy in-capital fuheng: neither wakes at 0-day! fuheng >= day+1, yongde >= 18
         m_count_before = len(engine.world.memorials)
         engine.submit_rescript("M-001", "着即彻查德清实情！", forward_to_ids=["fuheng"], spawn_background=True)
         await asyncio.gather(*list(engine._tasks))
 
-        # Only fuheng replied immediately; yongde is in transit
+        assert len(engine.world.memorials) == m_count_before
+        fu_dispatches = [d for d in engine.world.pending_dispatches if d.target_official_id == "fuheng"]
+        yd_dispatches = [d for d in engine.world.pending_dispatches if d.target_official_id == "yongde"]
+        assert len(fu_dispatches) == 1 and fu_dispatches[0].deliver_day >= 2
+        assert len(yd_dispatches) == 1 and yd_dispatches[0].deliver_day >= 18
+
+        # Advance clock to fuheng's deliver_day -> fuheng replies; yongde remains in transit
+        engine._advance_clock(fu_dispatches[0].deliver_day - engine.world.day, spawn_background=True)
+        await asyncio.gather(*list(engine._tasks))
         assert len(engine.world.memorials) == m_count_before + 1
         assert engine.world.memorials[0].author_id == "fuheng"
-        yd_dispatches = [d for d in engine.world.pending_dispatches if d.target_official_id == "yongde"]
-        assert len(yd_dispatches) == 1
-        assert yd_dispatches[0].deliver_day >= 18
 
         # Second rescript to yongde while in transit merges into the SAME dispatch instead of duplicating
         engine._enqueue_or_wake(["yongde"], "再催核查仁和游僧", ledger_entry_id="TY-MERGE-TEST", respect_distance=True)
@@ -629,7 +640,8 @@ def test_player_view_strips_unaudited_raw_evidence_and_baoding_capital_flag(tmp_
     engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
 
     assert engine.world.officials["fang_guancheng"].in_capital is False
-    for cid in ("fuheng", "liutongxun", "aligun"):
+    assert engine.world.officials["aligun"].in_capital is False
+    for cid in ("fuheng", "liutongxun", "zhao_you"):
         assert engine.world.officials[cid].in_capital is True
 
     view = engine.get_player_view()
@@ -680,7 +692,7 @@ def test_tianyi_ledger_untruncated_and_enriched_reveal(tmp_path: Path) -> None:
 
 
 def test_dismissed_official_can_still_be_compelled_to_reply(tmp_path: Path) -> None:
-    """Dismissed (革职拿问) officials can still receive an imperial rescript and reply if commanded."""
+    """Dismissed (革职拿问) officials can still receive an imperial rescript and reply once scheduled day arrives."""
     import asyncio
 
     engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
@@ -689,6 +701,10 @@ def test_dismissed_official_can_still_be_compelled_to_reply(tmp_path: Path) -> N
 
     async def _run() -> None:
         engine.submit_rescript("M-001", "着傅恒戴罪回奏！", forward_to_ids=["fuheng"], spawn_background=True)
+        await asyncio.gather(*list(engine._tasks))
+        fu_d = next(d for d in engine.world.pending_dispatches if d.target_official_id == "fuheng")
+        assert fu_d.deliver_day >= 2
+        engine._advance_clock(fu_d.deliver_day - engine.world.day, spawn_background=True)
         await asyncio.gather(*list(engine._tasks))
 
     asyncio.run(_run())
@@ -717,3 +733,281 @@ def test_llm_http_error_formatting() -> None:
     assert "401" in msg_401
     assert "密钥无效" in msg_401
     assert "Invalid token" in msg_401
+
+
+def test_archive_memorial_and_passive_rescript_no_spam(tmp_path: Path) -> None:
+    """Archiving (留中存案) or passive '览' without forwarding does not force-wake or spam replies."""
+    import asyncio
+    from fastapi.testclient import TestClient
+    from app.web_server import create_app
+
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+
+    async def _run_passive() -> None:
+        before = len(engine.world.memorials)
+        engine.submit_rescript("M-001", "览", forward_to_ids=[], spawn_background=True)
+        await asyncio.gather(*list(engine._tasks))
+        assert len(engine.world.memorials) == before
+        assert not any(d.target_official_id == "yongde" for d in engine.world.pending_dispatches)
+
+    asyncio.run(_run_passive())
+
+    app = create_app(engine=engine)
+    client = TestClient(app)
+    r_arch = client.post("/api/memorials/M-002/archive")
+    assert r_arch.status_code == 200
+    payload = r_arch.json()
+    assert payload["memorial"]["status"] == "archived"
+    assert payload["memorial"]["rescript"] is None
+    assert not any(d.target_official_id == "funihan" for d in engine.world.pending_dispatches)
+
+
+def test_rank_jurisdiction_grounding_and_scheduled_events_parallel(tmp_path: Path) -> None:
+    """Rank-appropriate office scope is injected, scheduled_events are hidden from player, and materialize in parallel."""
+    from internal.engine.models import ScheduledWorldEvent
+
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    fu_ctx = ContextAssembler.build_official_context(engine.world, "fuheng", "议处大案")
+    rc_ctx = ContextAssembler.build_official_context(engine.world, "ruan_chenglin", "核查口供")
+    assert "军机处领班" in fu_ctx["system_prompt"]
+    assert "军机处值房私下议事记录" in fu_ctx["user_prompt"]
+    assert "七品亲民知县" in rc_ctx["system_prompt"]
+    assert "本县大牢原始审讯笔录" in rc_ctx["user_prompt"]
+
+    engine.world.scheduled_events.append(
+        ScheduledWorldEvent(
+            id="SE-001",
+            trigger_day=3,
+            location="山东",
+            actor="富尼汉",
+            summary="数日前京师密札抵鲁，富尼汉密令王楷暗解人犯。",
+            visible_to=["funihan", "wang_kai"],
+            notify_agents=[],
+        )
+    )
+    view = engine.get_player_view()
+    assert "scheduled_events" not in view
+
+    engine._advance_clock(2, reason="驿程并行到期", spawn_background=False)
+    assert engine.world.day == 3
+    assert len(engine.world.scheduled_events) == 0
+    assert any("京师密札抵鲁" in e.summary for e in engine.world.tianyi_ledger)
+
+
+def test_tianyi_auto_advance_when_desk_clear(tmp_path: Path) -> None:
+    """When all memorials are cleared and an imminent dispatch is due within 1-3 days, Tianyi auto-advances time."""
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    for m in engine.world.memorials:
+        m.status = "archived"
+
+    engine._enqueue_or_wake(["fuheng"], "拟定廷寄方略", respect_distance=True, delay_overrides={"fuheng": 2})
+    assert engine.world.day == 1
+    advanced = engine._maybe_auto_advance(tianyi_days=0, tianyi_reason="御案已清，候军机处拟旨", spawn_background=False)
+    assert advanced == 2
+    assert engine.world.day == 3
+    assert len(engine.world.pending_dispatches) == 0
+
+
+def test_silent_tianyi_actions_without_memorial(tmp_path: Path) -> None:
+    """Officials can submit <TIANYI_ACTION> + <NO_MEMORIAL/> without creating a memorial."""
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    before = len(engine.world.memorials)
+    raw = (
+        "<TIANYI_ACTION>给富尼汉写密信：暂缓起解蔡廷章，候东昌覆供核对</TIANYI_ACTION>\n"
+        "<NO_MEMORIAL/>\n"
+        "<MEMORY_NOTE>已密信富尼汉暂缓起解</MEMORY_NOTE>"
+    )
+    memorial, actions = engine._ingest_official_output("fuheng", raw)
+    assert memorial is None
+    assert len(engine.world.memorials) == before
+    assert actions == ["给富尼汉写密信：暂缓起解蔡廷章，候东昌覆供核对"]
+    assert any("已密信富尼汉暂缓起解" in m for m in engine.world.officials["fuheng"].memory)
+
+
+def test_composable_memorial_and_multiple_tianyi_actions(tmp_path: Path) -> None:
+    """Officials can combine <SEND_MEMORIAL> with multiple <TIANYI_ACTION> tags in one turn."""
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    raw = (
+        "<TIANYI_ACTION>在军机处密会刘统勋统一对滇饷口径</TIANYI_ACTION>\n"
+        "<TIANYI_ACTION>密函户部堂官先核湖广协饷底册</TIANYI_ACTION>\n"
+        "<SEND_MEMORIAL>\n"
+        "  <CHANNEL>密折</CHANNEL>\n"
+        "  <TITLE>军机处核议滇饷事宜折</TITLE>\n"
+        "  <CLASSICAL_TITLE>军机处核议滇饷事宜折</CLASSICAL_TITLE>\n"
+        "  <IMPRESSION_TAG>核议军饷</IMPRESSION_TAG>\n"
+        "  <CONTENT>奴才傅恒谨奏：臣等已在军机处核对滇省协饷底册，拟分批催解湖广米石。</CONTENT>\n"
+        "  <CLASSICAL_CONTENT>奴才傅恒谨奏：臣等已核滇省协饷底册，拟分批催解。</CLASSICAL_CONTENT>\n"
+        "  <RAW_EVIDENCE>军机处值房私下议定，先保滇西秋后进兵，暂压江南杂案。</RAW_EVIDENCE>\n"
+        "  <CLASSICAL_RAW_EVIDENCE>军机值房私议先保滇西军需。</CLASSICAL_RAW_EVIDENCE>\n"
+        "</SEND_MEMORIAL>\n"
+        "<MEMORY_NOTE>已奏请分批核解滇饷</MEMORY_NOTE>"
+    )
+    memorial, actions = engine._ingest_official_output("fuheng", raw)
+    assert memorial is not None
+    assert memorial.title == "军机处核议滇饷事宜折"
+    assert memorial.channel == "密折"
+    assert len(actions) == 2
+    assert "密会刘统勋" in actions[0]
+    assert "密函户部堂官" in actions[1]
+
+
+def test_secret_letter_via_tianyi_injects_into_recipient_context_on_arrival(tmp_path: Path) -> None:
+    """A delayed secret letter scheduled by Tianyi injects into recipient's L2_private ONLY after arrival."""
+    from internal.engine.models import ScheduledWorldEvent
+
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    secret_text = "【傅恒密信】蔡廷章供词尚有疑点，暂泊聊城勿急解京。"
+    engine.world.scheduled_events.append(
+        ScheduledWorldEvent(
+            id="SE-LETTER-1",
+            trigger_day=7,
+            location="山东",
+            actor="傅恒",
+            summary=secret_text,
+            visible_to=["fuheng", "funihan"],
+            notify_agents=[],
+        )
+    )
+
+    # Before Day 7: neither funihan nor yongde nor player sees the secret letter
+    ctx_before = ContextAssembler.build_official_context(engine.world, "funihan", "例行核查")
+    assert secret_text not in ctx_before["debug_layers"]["L2_private"]
+
+    # Advance 6 days -> Day 7: letter arrives and injects into funihan's L2_private ONLY
+    engine._advance_clock(6, reason="京师密信抵鲁", spawn_background=False)
+    assert engine.world.day == 7
+
+    ctx_funihan = ContextAssembler.build_official_context(engine.world, "funihan", "拆阅密信")
+    ctx_yongde = ContextAssembler.build_official_context(engine.world, "yongde", "例行核查")
+    assert secret_text in ctx_funihan["debug_layers"]["L2_private"]
+    assert secret_text not in ctx_yongde["debug_layers"]["L2_private"]
+    assert "scheduled_events" not in engine.get_player_view()
+
+
+def test_historical_fixes_in_world_1768() -> None:
+    """Verify Pillar 1 historical & persona fixes in data/world_1768.json."""
+    import json
+
+    raw_text = Path("data/world_1768.json").read_text(encoding="utf-8")
+    assert "尚玉石" not in raw_text
+    assert "天地会" not in raw_text
+    assert "永琪新薨" not in raw_text
+    assert "木邦" not in raw_text
+    assert "定边右副将军" not in raw_text
+
+    w = json.loads(raw_text)
+    assert "吴东明反手扭禀" in w["officials"]["ruan_chenglin"]["soul"]
+    assert "笔帖式" not in w["officials"]["ruan_chenglin"]["soul"]
+    assert "奴才" not in w["routine_pool"][4]["content"]
+    assert "堂兄" in w["officials"]["gaojin"]["emperor_dossier_bio"]
+    assert w["officials"]["aligun"]["title"] == "副将军·督办滇省军务"
+    assert "小猛育" in w["empire_compendium"]["prompt_brief"]
+
+
+def test_tianyi_four_primitives_and_any_entity_attributes(tmp_path: Path) -> None:
+    """Test set_attribute (province/county/official/empire, overwrite/clear), emit_event, wake_actor, advance_clock."""
+    import asyncio
+    from internal.engine.tianyi import TianyiEngine
+
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    tianyi = TianyiEngine(store=engine.store)
+
+    patch = {
+        "tool_calls": [
+            {"tool": "set_attribute", "target_type": "province", "target_id": "浙江", "key": "运河水势", "value": "梅雨涨水三尺"},
+            {"tool": "set_attribute", "target_type": "county", "target_id": "deqing", "key": "大牢现状", "value": "李阿二脚踝溃烂"},
+            {"tool": "set_attribute", "target_type": "official", "target_id": "yongde", "key": "心境", "value": "惊惶失措"},
+            {"tool": "set_attribute", "target_type": "empire", "target_id": "empire", "key": "朝局风向", "value": "严查戒备"},
+            {"tool": "emit_event", "location": "山东", "actor": "傅恒", "summary": "密札六日后抵鲁", "visible_to": ["fuheng", "funihan"], "delay_days": 6, "attribute_updates": [{"target_type": "county", "target_id": "liaocheng", "key": "案犯动向", "value": "暂缓起解"}]},
+            {"tool": "wake_actor", "official_id": "fuheng", "delay_days": 2, "reason": "军机拟旨"},
+            {"tool": "advance_clock", "days": 1, "reason": "候旨"},
+        ],
+        # Legacy entries should NOT double-execute when tool_calls is present
+        "entries": [{"location": "天下", "actor": "重复", "summary": "不应被重复执行", "visible_to": ["ALL"]}],
+    }
+
+    res = tianyi._apply_patch(engine.world, patch, allow_notify=True)
+    assert res.advance_days == 1
+    assert res.advance_reason == "候旨"
+    assert len(res.scheduled_dispatches) == 1 and res.scheduled_dispatches[0]["official_id"] == "fuheng"
+    assert not any("不应被重复执行" in e.summary for e in engine.world.tianyi_ledger)
+
+    # Immediate attributes applied & mounted in ContextAssembler, stripped from player view
+    assert engine.world.tianyi_provinces["浙江"].attributes["运河水势"] == "梅雨涨水三尺"
+    assert engine.world.counties["deqing"].attributes["大牢现状"] == "李阿二脚踝溃烂"
+    assert engine.world.officials["yongde"].attributes["心境"] == "惊惶失措"
+    assert engine.world.attributes["朝局风向"] == "严查戒备"
+
+    yd_ctx = ContextAssembler.build_official_context(engine.world, "yongde", "核查")
+    rc_ctx = ContextAssembler.build_official_context(engine.world, "ruan_chenglin", "核查")
+    assert "梅雨涨水三尺" in yd_ctx["debug_layers"]["L1_identity"]
+    assert "惊惶失措" in yd_ctx["debug_layers"]["L2_private"]
+    assert "李阿二脚踝溃烂" in rc_ctx["debug_layers"]["L1_identity"]
+
+    view = engine.get_player_view()
+    assert "attributes" not in view
+    assert view["officials"]["yongde"]["attributes"] == {}
+    assert view["counties"]["deqing"]["attributes"] == {}
+
+    # Clear an attribute with value=None
+    tianyi.apply_attribute_update(engine.world, "official", "yongde", "心境", None)
+    assert "心境" not in engine.world.officials["yongde"].attributes
+
+    # Advance 6 days -> delayed emit_event + attribute_updates materialize
+    engine._advance_clock(6, spawn_background=False)
+    assert engine.world.counties["liaocheng"].attributes["案犯动向"] == "暂缓起解"
+
+    # Post-game reveal exposes all attributes
+    asyncio.run(engine.conclude_campaign())
+    rev = engine.get_tianyi_reveal()
+    assert rev["empire_attributes"]["朝局风向"] == "严查戒备"
+
+
+def test_excess_dispatches_not_dropped_and_save_load_seq_preserved(tmp_path: Path) -> None:
+    """Excess due dispatches (>3) stay queued instead of dropped; save/load preserves ID sequences."""
+    import asyncio
+
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    engine._enqueue_or_wake(
+        ["fuheng", "liutongxun", "zhao_you", "yongde"],
+        "并行测试",
+        respect_distance=True,
+    )
+    for d in engine.world.pending_dispatches:
+        d.deliver_day = 2
+    engine.world.day = 2
+
+    async def _run() -> None:
+        due_batch = engine._process_courier_arrivals(spawn_background=True)
+        assert len(due_batch) == 3
+        assert len(engine.world.pending_dispatches) == 1
+        for t in list(engine._tasks):
+            t.cancel()
+        engine._tasks.clear()
+
+    asyncio.run(_run())
+
+    saved_entry_seq = engine._next_entry_seq
+    saved_ty_seq = engine.tianyi._seq
+    engine.save_game("seq_test")
+
+    engine2 = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    engine2.load_game("seq_test")
+    assert engine2._next_entry_seq == saved_entry_seq
+    assert engine2.tianyi._seq == saved_ty_seq
+
+
+def test_audit_discovery_preserved_and_capital_province_isolation(tmp_path: Path) -> None:
+    """Audit '密查有异' is not overwritten by routine memorials; capital officials don't get Zhili ground truth."""
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    engine.audit_memorial("M-001")
+    assert engine.world.emperor_provinces["浙江"].status_tag == "密查有异"
+
+    engine._update_emperor_province("浙江", "常政急递", "常规奏报", preserve_audit=True)
+    assert engine.world.emperor_provinces["浙江"].status_tag == "密查有异"
+
+    fu_ctx = ContextAssembler.build_official_context(engine.world, "fuheng", "议政")
+    yd_ctx = ContextAssembler.build_official_context(engine.world, "yongde", "议政")
+    assert "保定、河间官道" not in fu_ctx["debug_layers"]["L1_identity"]
+    assert "中枢视野" in fu_ctx["debug_layers"]["L1_identity"]
+    assert "驻地县情方志" not in yd_ctx["debug_layers"]["L1_identity"]

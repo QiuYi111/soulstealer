@@ -95,6 +95,12 @@ class SmartMockLLM:
                                 "notify_agents": ["fuheng"],
                             }
                         ],
+                        "scheduled_dispatches": [
+                            {"official_id": "fuheng", "delay_days": 1, "reason": "军机处联名封驳密请圣安"}
+                        ],
+                        "scheduled_events": [],
+                        "advance_days": 0,
+                        "advance_reason": "",
                         "treasury_delta_wan": 0,
                         "province_updates": {},
                         "official_status_updates": {},
@@ -114,6 +120,12 @@ class SmartMockLLM:
                                 "notify_agents": ["yongde"],
                             }
                         ],
+                        "scheduled_dispatches": [
+                            {"official_id": "yongde", "delay_days": 18, "reason": "浙江驿道往返覆奏民情"}
+                        ],
+                        "scheduled_events": [],
+                        "advance_days": 0,
+                        "advance_reason": "",
                         "province_updates": {
                             "浙江": {"ground_truth": "城门已贴辟谣告示，但德清大牢仍押着李阿二，百姓将信将疑。", "active_rumors": ["官府辟谣却不放人"]}
                         },
@@ -133,6 +145,10 @@ class SmartMockLLM:
                             "notify_agents": [],
                         }
                     ],
+                    "scheduled_dispatches": [],
+                    "scheduled_events": [],
+                    "advance_days": 0,
+                    "advance_reason": "",
                     "province_updates": {},
                     "official_status_updates": {},
                 },

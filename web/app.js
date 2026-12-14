@@ -160,9 +160,15 @@ function renderTopbar() {
   const timePill = document.getElementById("time-status-pill");
   const skipBtn = document.getElementById("btn-skip-time");
   if (timePill) {
-    const pendingCnt = w.pending_memorials_count ?? w.memorials.filter((m) => m.status !== "rescripted").length;
+    const pendingCnt = w.pending_memorials_count ?? w.memorials.filter((m) => m.status !== "rescripted" && m.status !== "archived").length;
     const transitCnt = w.in_transit_count ?? 0;
     const transitPart = transitCnt > 0 ? ` · 在途 ${transitCnt}` : "";
+    const transitList = w.in_transit_dispatches || [];
+    timePill.title = transitList.length
+      ? transitList
+          .map((d) => `${d.official_name}（${d.in_capital ? "京师候办" : "驿道在途"} · ${d.days_left}日后 · ${d.reason || "候奏"}）`)
+          .join("\n")
+      : "";
     if (pendingCnt > 0) {
       timePill.className = "time-status-pill";
       timePill.textContent = `待批 ${pendingCnt} 折${transitPart}`;
@@ -211,8 +217,8 @@ function getInboxGroups() {
   } else if (state.inboxGroupBy === "channel") {
     for (const m of w.memorials) pushTo(m.channel || "密折", m);
   } else {
-    const pending = w.memorials.filter((m) => m.status !== "rescripted");
-    const done = w.memorials.filter((m) => m.status === "rescripted");
+    const pending = w.memorials.filter((m) => m.status !== "rescripted" && m.status !== "archived");
+    const done = w.memorials.filter((m) => m.status === "rescripted" || m.status === "archived");
     if (pending.length > 0) groups.set("待批", pending);
     if (done.length > 0) groups.set("已批归档", done);
   }
@@ -230,7 +236,12 @@ function renderInbox() {
     const chCls = m.channel === "密折" ? "seal-secret" : "seal-public";
     const chText = m.channel === "密折" ? "密" : "明";
     const unreadStamp = m.status === "unread" ? `<span class="stamp-unread">封</span>` : "";
-    const doneStamp = m.status === "rescripted" ? `<span class="stamp-done">已批</span>` : "";
+    const doneStamp =
+      m.status === "rescripted"
+        ? `<span class="stamp-done">已批</span>`
+        : m.status === "archived"
+          ? `<span class="stamp-done">留中</span>`
+          : "";
     return `
       <div class="folder-card ${active}" data-id="${m.id}">
         <div class="folder-top">
@@ -270,7 +281,9 @@ function renderInbox() {
       html += items.map(renderCard).join("");
     }
   }
+  const prevScrollTop = list.scrollTop;
   list.innerHTML = html;
+  list.scrollTop = prevScrollTop;
 
   const foldAllBtn = document.getElementById("btn-toggle-all-groups");
   if (foldAllBtn) {
@@ -355,6 +368,24 @@ function renderDesk() {
     return;
   }
 
+  const prevInput = document.getElementById("rescript-input");
+  const prevDraft =
+    prevInput && card.dataset.renderedMemorialId === m.id
+      ? {
+          text: prevInput.value,
+          focused: document.activeElement === prevInput,
+          selStart: prevInput.selectionStart,
+          selEnd: prevInput.selectionEnd,
+        }
+      : null;
+
+  const renderSig = `${m.id}|${m.status}|${m.raw_evidence_unlocked}|${m.rescript || ""}|${state.verticalMode}|${state.world.language_style}`;
+  if (prevDraft && prevDraft.focused && card.dataset.renderSig === renderSig) {
+    return;
+  }
+  card.dataset.renderedMemorialId = m.id;
+  card.dataset.renderSig = renderSig;
+
   const mt = getMemorialText(m);
   const cl = isClassical();
   const authorObj = state.world.officials[m.author_id];
@@ -383,7 +414,9 @@ function renderDesk() {
 
   const rescriptDisplay = m.rescript
     ? `<div class="vermilion-reply">朱批：「${escapeHtml(m.rescript)}」${forwardNames ? `<div class="vermilion-sub">抄发：${escapeHtml(forwardNames)}</div>` : ""}</div>`
-    : "";
+    : m.status === "archived"
+      ? `<div class="vermilion-reply" style="color:var(--text-light-muted);border-color:var(--ink-border-soft);">【已留中存案 · 未下朱批】</div>`
+      : "";
 
   const otherOfficials = Object.values(state.world.officials).filter((o) => o.id !== m.author_id);
   const stampsHtml = QUICK_STAMPS.map(
@@ -395,6 +428,28 @@ function renderDesk() {
       return `<span class="ivory-tablet forward-tablet ${sel}" data-oid="${o.id}">${escapeHtml(o.name)}</span>`;
     })
     .join("");
+
+  const isHandled = m.status === "rescripted" || m.status === "archived";
+  const rescriptDeskHtml = isHandled
+    ? ""
+    : `
+    <div class="rescript-desk">
+      <div class="rescript-top-bar">
+        <span class="rescript-desk-title">朱批</span>
+        <div class="stamp-tray">${stampsHtml}</div>
+      </div>
+      <textarea id="rescript-input" placeholder="批示..."></textarea>
+      <div class="rescript-foot">
+        <div class="tablet-picker-row">
+          <span>抄发：</span>
+          ${forwardHtml}
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn-imperial btn-gold-line" id="btn-archive-memorial" title="不发朱批，仅留中归档">留中存案</button>
+          <button class="btn-imperial btn-cinnabar" id="btn-submit-rescript">用宝</button>
+        </div>
+      </div>
+    </div>`;
 
   card.innerHTML = `
     <div class="memorial-banner">
@@ -420,22 +475,21 @@ function renderDesk() {
     ${renderMemorialBodyBlock(m)}
     ${evidenceHtml}
     ${rescriptDisplay}
-
-    <div class="rescript-desk">
-      <div class="rescript-top-bar">
-        <span class="rescript-desk-title">朱批</span>
-        <div class="stamp-tray">${stampsHtml}</div>
-      </div>
-      <textarea id="rescript-input" placeholder="批示..."></textarea>
-      <div class="rescript-foot">
-        <div class="tablet-picker-row">
-          <span>抄发：</span>
-          ${forwardHtml}
-        </div>
-        <button class="btn-imperial btn-cinnabar" id="btn-submit-rescript">用宝</button>
-      </div>
-    </div>
+    ${rescriptDeskHtml}
   `;
+
+  if (prevDraft && !isHandled) {
+    const newInput = document.getElementById("rescript-input");
+    if (newInput) {
+      newInput.value = prevDraft.text;
+      if (prevDraft.focused) {
+        newInput.focus();
+        try {
+          newInput.setSelectionRange(prevDraft.selStart, prevDraft.selEnd);
+        } catch (_) {}
+      }
+    }
+  }
 
   const accWrap = document.getElementById("accordion-scroll-wrap");
   if (accWrap) {
@@ -514,23 +568,41 @@ function renderDesk() {
     });
   });
 
-  document.getElementById("btn-submit-rescript").addEventListener("click", async () => {
-    const text = document.getElementById("rescript-input").value.trim();
-    if (!text) return;
-    const forwardTo = Array.from(state.forwardSelected);
-    try {
-      playPalaceSound("seal");
-      await api(`/api/memorials/${m.id}/rescript`, {
-        method: "POST",
-        body: JSON.stringify({ rescript: text, forward_to: forwardTo }),
-      });
-      state.forwardSelected.clear();
-      await loadState();
-      showToast("朱批已发出。");
-    } catch (err) {
-      showToast(err.message);
-    }
-  });
+  const archiveBtn = document.getElementById("btn-archive-memorial");
+  if (archiveBtn) {
+    archiveBtn.addEventListener("click", async () => {
+      try {
+        playPalaceSound("paper");
+        await api(`/api/memorials/${m.id}/archive`, { method: "POST" });
+        state.forwardSelected.clear();
+        await loadState();
+        showToast("已将此折留中存案，未下朱批。");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
+
+  const submitBtn = document.getElementById("btn-submit-rescript");
+  if (submitBtn) {
+    submitBtn.addEventListener("click", async () => {
+      const text = document.getElementById("rescript-input").value.trim();
+      if (!text) return;
+      const forwardTo = Array.from(state.forwardSelected);
+      try {
+        playPalaceSound("seal");
+        await api(`/api/memorials/${m.id}/rescript`, {
+          method: "POST",
+          body: JSON.stringify({ rescript: text, forward_to: forwardTo }),
+        });
+        state.forwardSelected.clear();
+        await loadState();
+        showToast("朱批已发出。");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
 }
 
 function renderCompare() {
@@ -988,17 +1060,21 @@ function renderCourtStagePortraits(speakingId = null) {
 
   box.querySelectorAll(".btn-decree").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (!state.world.court?.active) return;
-      playPalaceSound("seal");
-      const court = await api("/api/court/decree", {
-        method: "POST",
-        body: JSON.stringify({ target_id: btn.dataset.target, action: btn.dataset.act }),
-      });
-      const lastTurn = court.transcript[court.transcript.length - 1];
-      if (lastTurn) appendTurnCard(lastTurn);
-      await loadState();
-      renderCourtStagePortraits();
-      streamCourtRounds(Math.max(1, state.courtParticipants.size));
+      if (!state.world.court?.active || state.courtEventSource) return;
+      try {
+        playPalaceSound("seal");
+        const court = await api("/api/court/decree", {
+          method: "POST",
+          body: JSON.stringify({ target_id: btn.dataset.target, action: btn.dataset.act }),
+        });
+        const lastTurn = court.transcript[court.transcript.length - 1];
+        if (lastTurn) appendTurnCard(lastTurn);
+        await loadState();
+        renderCourtStagePortraits();
+        streamCourtRounds(Math.max(1, state.courtParticipants.size));
+      } catch (err) {
+        showToast(err.message);
+      }
     });
   });
 
@@ -1223,6 +1299,9 @@ function connectGlobalEvents() {
         }
       } else if (data.type === "ending" && data.ending) {
         showEndingModal(data.ending);
+      } else if (data.type === "time_advanced") {
+        showToast(`光阴推进 ${data.days} 日（${data.date_label}）${data.reason ? "：" + data.reason : ""}`);
+        loadState();
       } else if (data.type === "official_arrived") {
         showToast(`${data.official_title}${data.official_name}已驰抵京师，可入殿召对。`);
         loadState();

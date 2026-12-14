@@ -36,7 +36,7 @@ def estimate_roundtrip_days(
 
 ChannelType = Literal["明发奏折", "密折"]
 MemorialCategory = Literal["危机", "互参", "常政", "反击"]
-MemorialStatus = Literal["unread", "read", "rescripted"]
+MemorialStatus = Literal["unread", "read", "rescripted", "archived"]
 CareerStatus = Literal["在任", "戴罪立功", "革职拿问"]
 LLMMode = Literal["auto", "live", "mock"]
 LanguageStyle = Literal["vernacular", "classical"]
@@ -62,6 +62,7 @@ class OfficialState(BaseModel):
     in_capital: bool = False
     summon_arrive_day: Optional[int] = None
     memory: List[str] = Field(default_factory=list)
+    attributes: Dict[str, str] = Field(default_factory=dict)
 
 
 class CountyDossier(BaseModel):
@@ -77,6 +78,7 @@ class CountyDossier(BaseModel):
     official_ids: List[str] = Field(default_factory=list)
     known_tag: str = "暂安"
     known_summary: str = ""
+    attributes: Dict[str, str] = Field(default_factory=dict)
 
 
 class EmpireCompendium(BaseModel):
@@ -101,6 +103,7 @@ class ProvinceTruth(BaseModel):
     garrison: str = "绿营常备"
     ground_truth: str
     active_rumors: List[str] = Field(default_factory=list)
+    attributes: Dict[str, str] = Field(default_factory=dict)
 
 
 class ProvinceImpression(BaseModel):
@@ -128,15 +131,32 @@ class TianyiEntry(BaseModel):
 
 
 class CourierDispatch(BaseModel):
-    """Pending post-road courier delivery to an out-of-capital official."""
+    """Pending post-road courier delivery to an out-of-capital or in-capital official."""
 
     id: str
     target_official_id: str
     deliver_day: int
     summary: str
+    reason: str = ""
     category: MemorialCategory = "危机"
     reply_to_id: Optional[str] = None
     ledger_entry_id: Optional[str] = None
+
+
+class ScheduledWorldEvent(BaseModel):
+    """Delayed world event scheduled by Tianyi to materialize on a future day."""
+
+    id: str
+    trigger_day: int
+    location: str
+    actor: str
+    summary: str
+    visible_to: List[str] = Field(default_factory=lambda: ["ALL"])
+    feasibility: str = "可行落地"
+    notify_agents: List[str] = Field(default_factory=list)
+    province_updates: Dict[str, Any] = Field(default_factory=dict)
+    attribute_updates: List[Dict[str, Any]] = Field(default_factory=list)
+    treasury_delta_wan: int = 0
 
 
 class Memorial(BaseModel):
@@ -204,7 +224,9 @@ class WorldState(BaseModel):
     emperor_provinces: Dict[str, ProvinceImpression] = Field(default_factory=dict)
     tianyi_provinces: Dict[str, ProvinceTruth] = Field(default_factory=dict)
     tianyi_ledger: List[TianyiEntry] = Field(default_factory=list)
+    attributes: Dict[str, str] = Field(default_factory=dict)
     pending_dispatches: List[CourierDispatch] = Field(default_factory=list)
+    scheduled_events: List[ScheduledWorldEvent] = Field(default_factory=list)
     memorials: List[Memorial] = Field(default_factory=list)
     ending: Optional[Dict[str, Any]] = None
     routine_index: int = 0
