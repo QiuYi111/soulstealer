@@ -158,15 +158,16 @@ class GameEngine:
             pending_tasks=0,
             court=CourtSessionState(),
         )
+        capital_official_ids = {"fuheng", "liutongxun", "aligun"}
         for o in world.officials.values():
-            if o.province == "直隶":
+            if o.id in capital_official_ids:
                 o.in_capital = True
         return world
 
     def _ensure_capital_flags(self) -> None:
         if not any(o.in_capital for o in self.world.officials.values()):
             for o in self.world.officials.values():
-                if o.province == "直隶":
+                if o.id in {"fuheng", "liutongxun", "aligun"}:
                     o.in_capital = True
 
     def _process_summon_arrivals(self) -> List[OfficialState]:
@@ -335,6 +336,12 @@ class GameEngine:
             for d in self.world.pending_dispatches
         ]
         data["suggest_advance"] = (pending_m == 0) or (unread_m == 0 and self.world.turn_rescripted_count >= 1)
+        # Strip un-audited raw_evidence from /api/state JSON until unlocked or concluded
+        if not self.world.campaign_concluded:
+            for m in data.get("memorials", []):
+                if not m.get("raw_evidence_unlocked"):
+                    m["raw_evidence"] = ""
+                    m["classical_raw_evidence"] = ""
         # Also hide private secrets & private memories of officials from player UI
         for o in data.get("officials", {}).values():
             o["private_secrets"] = []
@@ -1323,9 +1330,19 @@ class GameEngine:
         if not self.world.campaign_concluded:
             raise PermissionError("大案尚未定谳，天意不可窥测")
 
+        use_classical = self.world.language_style == "classical"
         ledger_items = []
+        public_events = 0
+        hidden_events = 0
+        secret_actions_count = 0
         for e in self.world.tianyi_ledger:
             is_public = "ALL" in e.visible_to
+            if is_public:
+                public_events += 1
+            else:
+                hidden_events += 1
+            if e.kind == "official_action":
+                secret_actions_count += 1
             vis_names = (
                 ["朝野公开"]
                 if is_public
@@ -1333,13 +1350,46 @@ class GameEngine:
             )
             ledger_items.append({
                 "id": e.id,
+                "kind": e.kind,
+                "day": e.day,
                 "date_label": e.date_label,
                 "location": e.location,
                 "actor": e.actor,
                 "summary": e.summary,
                 "is_public": is_public,
                 "visible_to_names": vis_names,
+                "feasibility": e.feasibility,
             })
+
+        deception_comparisons = []
+        for m in self.world.memorials:
+            raw_ev = (m.classical_raw_evidence or m.raw_evidence or "") if use_classical else (m.raw_evidence or "")
+            if not raw_ev.strip():
+                continue
+            title = (m.classical_title or m.title) if use_classical else m.title
+            content = (m.classical_content or m.content) if use_classical else m.content
+            deception_comparisons.append({
+                "id": m.id,
+                "day": m.day,
+                "date_label": m.date_label,
+                "official_id": m.author_id,
+                "official_name": m.author_name,
+                "official_title": m.author_title,
+                "channel": m.channel,
+                "title": title,
+                "content_excerpt": content,
+                "raw_evidence": raw_ev,
+                "audited": m.raw_evidence_unlocked,
+                "rescript": m.rescript or "",
+            })
+
+        provinces_truth = []
+        for pname, p in self.world.tianyi_provinces.items():
+            pdata = p.model_dump()
+            emp = self.world.emperor_provinces.get(pname)
+            pdata["perceived_status"] = emp.status_tag if emp else ""
+            pdata["perceived_summary"] = emp.summary if emp else ""
+            provinces_truth.append(pdata)
 
         officials_truth = []
         for off in self.world.officials.values():
@@ -1355,8 +1405,10 @@ class GameEngine:
                 "id": off.id,
                 "name": off.name,
                 "title": off.title,
+                "career_status": off.career_status,
                 "historical_bio": off.historical_bio,
                 "private_secrets": off.private_secrets,
+                "memory": list(off.memory),
                 "relationships": rels,
             })
 
@@ -1364,7 +1416,18 @@ class GameEngine:
             "date_label": self.world.date_label,
             "day": self.world.day,
             "treasury_silver_wan": self.world.treasury_silver_wan,
-            "provinces": [p.model_dump() for p in self.world.tianyi_provinces.values()],
+            "ending": self.world.ending,
+            "summary_metrics": {
+                "days": self.world.day,
+                "memorials_total": len(self.world.memorials),
+                "auditable_memorials": len(deception_comparisons),
+                "audited_count": self.world.audit_count,
+                "public_events": public_events,
+                "hidden_events": hidden_events,
+                "secret_actions_count": secret_actions_count,
+            },
+            "deception_comparisons": deception_comparisons,
+            "provinces": provinces_truth,
             "ledger": ledger_items,
             "officials": officials_truth,
         }

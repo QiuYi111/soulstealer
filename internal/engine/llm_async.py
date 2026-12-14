@@ -272,6 +272,40 @@ class AsyncLLMClient:
             return ""
         return str(data.get("choices", [{}])[0].get("message", {}).get("content", ""))
 
+    @staticmethod
+    def _format_http_error(resp: httpx.Response) -> str:
+        """Format HTTP error responses with Chinese hints and provider details."""
+        status = resp.status_code
+        hints = {
+            401: "密钥无效或未授权",
+            402: "账户余额不足或需付费开通",
+            403: "无权访问该模型或接口",
+            404: "接口地址或模型名称不存在",
+            429: "请求过于频繁或额度超限",
+        }
+        hint = hints.get(status, f"接口返回错误 ({status})")
+        detail = ""
+        try:
+            data = resp.json()
+            if isinstance(data, dict):
+                err = data.get("error")
+                if isinstance(err, dict):
+                    detail = str(err.get("message") or err.get("code") or "")
+                elif err:
+                    detail = str(err)
+                if not detail:
+                    detail = str(data.get("message") or data.get("detail") or "")
+        except Exception:
+            detail = ""
+        if not detail:
+            try:
+                detail = resp.text.strip()[:240]
+            except Exception:
+                detail = ""
+        if detail:
+            return f"HTTP {status}（{hint}）：{detail}"
+        return f"HTTP {status}（{hint}）"
+
     async def _complete_live(
         self,
         system_prompt: str,
@@ -284,7 +318,8 @@ class AsyncLLMClient:
 
         payload = self._build_payload(system_prompt, user_prompt, temperature, model, stream=False)
         resp = await self._client.post(self._endpoint(), headers=self._headers(), json=payload)
-        resp.raise_for_status()
+        if resp.is_error:
+            raise RuntimeError(self._format_http_error(resp))
         return self._parse_complete_response(resp.json())
 
     async def test_connection(
@@ -366,7 +401,9 @@ class AsyncLLMClient:
             async with self._client.stream(
                 "POST", self._endpoint(), headers=self._headers(), json=payload
             ) as resp:
-                resp.raise_for_status()
+                if resp.is_error:
+                    await resp.aread()
+                    raise RuntimeError(self._format_http_error(resp))
                 async for line in resp.aiter_lines():
                     if not line or not line.startswith("data:"):
                         continue

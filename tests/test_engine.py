@@ -597,3 +597,123 @@ def test_historical_postal_cycle_batching_and_anti_groveling(tmp_path: Path) -> 
         assert "再催核查仁和游僧" in yd_dispatches_after[0].summary
 
     asyncio.run(_run())
+
+
+def test_1768_history_archive_has_real_1768_entries_and_no_yongzheng_funeral() -> None:
+    """Rebuilt 1768 chronicle and SQLite archive must contain real 1768 records, not 1735 Yongzheng funeral."""
+    import json
+    import sqlite3
+
+    chronicle_path = Path("data/chronicle_1768.json")
+    db_path = Path("data/history_archive.db")
+    chronicle_text = chronicle_path.read_text(encoding="utf-8")
+    assert "梓宫" not in chronicle_text
+    chronicle = json.loads(chronicle_text)
+    assert len(chronicle.get("五月", [])) > 0
+    assert len(chronicle.get("七月", [])) > 0
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        funeral_cnt = conn.execute("SELECT COUNT(*) FROM passages WHERE content LIKE '%梓宫%'").fetchone()[0]
+        soul_cnt = conn.execute(
+            "SELECT COUNT(*) FROM passages WHERE content LIKE '%割辫%' OR content LIKE '%叫魂%' OR content LIKE '%翦辫%'"
+        ).fetchone()[0]
+        assert funeral_cnt == 0
+        assert soul_cnt >= 20
+    finally:
+        conn.close()
+
+
+def test_player_view_strips_unaudited_raw_evidence_and_baoding_capital_flag(tmp_path: Path) -> None:
+    """get_player_view() strips un-audited raw_evidence; only Beijing court officials start in_capital."""
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+
+    assert engine.world.officials["fang_guancheng"].in_capital is False
+    for cid in ("fuheng", "liutongxun", "aligun"):
+        assert engine.world.officials[cid].in_capital is True
+
+    view = engine.get_player_view()
+    m001 = next(m for m in view["memorials"] if m["id"] == "M-001")
+    assert m001["raw_evidence_unlocked"] is False
+    assert m001["raw_evidence"] == ""
+    assert m001["classical_raw_evidence"] == ""
+
+    engine.audit_memorial("M-001")
+    view_after = engine.get_player_view()
+    m001_after = next(m for m in view_after["memorials"] if m["id"] == "M-001")
+    assert m001_after["raw_evidence_unlocked"] is True
+    assert len(m001_after["raw_evidence"]) > 0
+
+
+def test_tianyi_ledger_untruncated_and_enriched_reveal(tmp_path: Path) -> None:
+    """Tianyi ledger retains >50 entries and get_tianyi_reveal() returns structured comparison & metrics."""
+    import asyncio
+    from internal.engine.tianyi import TianyiEngine
+
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    tianyi = TianyiEngine()
+    patch = {
+        "entries": [
+            {
+                "actor": "永德",
+                "location": "浙江",
+                "summary": f"第{i}桩暗箱查办记录",
+                "visible_to": ["yongde"],
+                "notify_agents": [],
+                "feasibility": "可行落地",
+            }
+            for i in range(60)
+        ]
+    }
+    tianyi._apply_patch(engine.world, patch, allow_notify=False)
+    assert len(engine.world.tianyi_ledger) > 60
+
+    asyncio.run(engine.conclude_campaign())
+    rev = engine.get_tianyi_reveal()
+    assert "summary_metrics" in rev
+    assert rev["summary_metrics"]["days"] == engine.world.day
+    assert rev["summary_metrics"]["hidden_events"] >= 60
+    assert len(rev["deception_comparisons"]) >= 1
+    assert any(c["id"] == "M-001" and c["audited"] is False for c in rev["deception_comparisons"])
+    assert all("perceived_status" in p for p in rev["provinces"])
+    assert all("career_status" in o and "memory" in o for o in rev["officials"])
+
+
+def test_dismissed_official_can_still_be_compelled_to_reply(tmp_path: Path) -> None:
+    """Dismissed (革职拿问) officials can still receive an imperial rescript and reply if commanded."""
+    import asyncio
+
+    engine = GameEngine(saves_dir=tmp_path, llm_client=SmartMockLLM())
+    engine.world.officials["fuheng"].career_status = "革职拿问"
+    before = len(engine.world.memorials)
+
+    async def _run() -> None:
+        engine.submit_rescript("M-001", "着傅恒戴罪回奏！", forward_to_ids=["fuheng"], spawn_background=True)
+        await asyncio.gather(*list(engine._tasks))
+
+    asyncio.run(_run())
+    assert len(engine.world.memorials) == before + 1
+    assert engine.world.memorials[0].author_id == "fuheng"
+
+
+def test_llm_http_error_formatting() -> None:
+    """AsyncLLMClient._format_http_error formats 402/401 errors with Chinese guidance and provider message."""
+    import httpx
+    from internal.engine.llm_async import AsyncLLMClient
+
+    req = httpx.Request("POST", "https://opencode.ai/inference/openai/v1/chat/completions")
+    resp_402 = httpx.Response(
+        402,
+        json={"error": {"message": "Insufficient credits"}},
+        request=req,
+    )
+    msg_402 = AsyncLLMClient._format_http_error(resp_402)
+    assert "402" in msg_402
+    assert "余额不足" in msg_402
+    assert "Insufficient credits" in msg_402
+
+    resp_401 = httpx.Response(401, text="Invalid token", request=req)
+    msg_401 = AsyncLLMClient._format_http_error(resp_401)
+    assert "401" in msg_401
+    assert "密钥无效" in msg_401
+    assert "Invalid token" in msg_401

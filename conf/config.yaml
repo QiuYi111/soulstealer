@@ -9,7 +9,7 @@ llm:
   model: "MiniMax-M2.5"
   base_url: "https://llmapi.paratera.com"
   temperature: 0.7
-  api_key: "sk-bd_lN9fD1kE81-_jBOrKTA"
+  api_key: ""
 
 tui:
   theme: "dark"

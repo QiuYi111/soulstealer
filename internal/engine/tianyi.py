@@ -189,6 +189,10 @@ class TianyiEngine:
     async def conclude_verdict(self, world: WorldState, llm: Any) -> Dict[str, Any]:
         """Ask Tianyi to write an authentic campaign verdict based on the actual Tianyi Ledger."""
         snapshot = self._build_world_snapshot(world)
+        full_ledger_lines = [
+            f"- [{e.date_label}][{e.location}] {e.actor}：{e.summary[:120]}"
+            for e in reversed(world.tianyi_ledger[:80])
+        ]
         lang_hint = "请用自然流畅、有历史剧厚重感的白话撰写。" if world.language_style == "vernacular" else "请仿《清史稿·高宗本纪》史官笔法撰写。"
         system_prompt = (
             "你是《叫魂·乾隆三十三年》的「天意」与执笔史官。\n"
@@ -196,7 +200,10 @@ class TianyiEngine:
             "只输出纯 JSON：\n"
             '{"title": "八字以内结局名（如：盛世惊魂 · 及时止损）", "subtitle": "副标题", "verdict": "120~200字的本局真实史官总结"}'
         )
-        user_prompt = f"【本局终局时的完整《天意簿》】\n{snapshot}"
+        user_prompt = (
+            f"【本局终局时的世局总览】\n{snapshot}\n\n"
+            f"【本局完整《天意簿》时序脉络（共 {len(world.tianyi_ledger)} 条）】\n" + "\n".join(full_ledger_lines)
+        )
         raw = await llm.complete(system_prompt, user_prompt, temperature=0.6)
         data = _extract_json_obj(raw)
 
@@ -251,9 +258,6 @@ class TianyiEngine:
             for aid in valid_notify:
                 if aid not in notified:
                     notified.append(aid)
-
-        if len(world.tianyi_ledger) > 50:
-            world.tianyi_ledger = world.tianyi_ledger[:50]
 
         t_delta = patch.get("treasury_delta_wan")
         if isinstance(t_delta, (int, float)) and t_delta != 0:

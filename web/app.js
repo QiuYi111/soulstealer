@@ -615,6 +615,7 @@ async function openEmpireDossier() {
       <div class="dossier-section-title">戊子春夏 · 当朝三患</div>
       <div class="dossier-bio">${formatBioParagraphs(c.current_crises)}</div>
     `;
+    document.querySelector(".dossier-hall")?.classList.remove("tianyi-reveal-hall");
     document.getElementById("dossier-modal").classList.remove("hidden");
   } catch (err) {
     showToast(err.message);
@@ -699,6 +700,7 @@ async function openOfficialDossier(officialId) {
       });
     });
 
+    document.querySelector(".dossier-hall")?.classList.remove("tianyi-reveal-hall");
     document.getElementById("dossier-modal").classList.remove("hidden");
   } catch (err) {
     showToast(err.message);
@@ -1463,8 +1465,15 @@ document.getElementById("btn-menu-settings").addEventListener("click", async () 
 });
 document.getElementById("btn-menu-conclude").addEventListener("click", async () => {
   document.getElementById("menu-modal").classList.add("hidden");
+  if (state.world?.campaign_concluded && state.world?.ending) {
+    showEndingModal(state.world.ending);
+    return;
+  }
   const res = await api("/api/conclude", { method: "POST" });
-  if (res.ending) showEndingModal(res.ending);
+  if (res.ending) {
+    await loadState();
+    showEndingModal(res.ending);
+  }
 });
 document.getElementById("btn-menu-title").addEventListener("click", () => {
   document.getElementById("menu-modal").classList.add("hidden");
@@ -1567,60 +1576,169 @@ document.getElementById("btn-do-save").addEventListener("click", async () => {
 async function openTianyiReveal() {
   try {
     const data = await api("/api/tianyi/reveal");
+    document.querySelector(".dossier-hall")?.classList.add("tianyi-reveal-hall");
     document.getElementById("dossier-title").textContent = "《天意簿》全卷 · 历史真相还原";
 
-    const provHtml = (data.provinces || [])
-      .map(
-        (p) => `
-        <div class="dossier-event-item">
-          <div class="dossier-event-meta">${escapeHtml(p.name)} · 天时：${escapeHtml(p.weather)} · 驿路：${escapeHtml(p.road_status)} · 库银 ${p.silver_taels} 两 · 仓粮 ${p.grain_shi} 石 · ${escapeHtml(p.garrison)}</div>
-          <div>${escapeHtml(p.ground_truth)}</div>
-          ${(p.active_rumors || []).length ? `<div class="dossier-event-meta" style="margin-top:4px;color:var(--vermilion-light);">民间谣言：${escapeHtml(p.active_rumors.join("、"))}</div>` : ""}
-        </div>`
-      )
-      .join("");
+    const metrics = data.summary_metrics || {};
+    const comparisons = data.deception_comparisons || [];
+    const ledgerAll = data.ledger || [];
+    const provinces = data.provinces || [];
+    const officials = data.officials || [];
 
-    const ledgerHtml = (data.ledger || [])
-      .map(
-        (e) => `
-        <div class="dossier-event-item">
-          <div class="dossier-event-meta">${escapeHtml(e.date_label)} · ${escapeHtml(e.location)} · ${escapeHtml(e.actor)} · ${e.is_public ? "朝野公开" : `隐秘未报 · 仅 ${escapeHtml((e.visible_to_names || []).join("、"))} 知悉`}</div>
-          <div>${escapeHtml(e.summary)}</div>
-        </div>`
-      )
-      .join("");
+    let activeTab = "deception";
+    let ledgerFilter = "all";
+    let ledgerAsc = true;
 
-    const offHtml = (data.officials || [])
-      .map((o) => {
-        const secrets = (o.private_secrets || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
-        const rels = (o.relationships || [])
-          .map((r) => `<li><strong>${escapeHtml(r.name)}</strong>：${escapeHtml(r.note)}</li>`)
-          .join("");
-        return `
-          <div class="dossier-event-item">
-            <div class="dossier-event-meta">${escapeHtml(o.name)} · ${escapeHtml(o.title)}</div>
-            <div style="margin-bottom:6px;">${escapeHtml(o.historical_bio)}</div>
-            ${secrets ? `<ul style="margin:4px 0 6px 18px;color:var(--vermilion-light);">${secrets}</ul>` : ""}
-            ${rels ? `<ul style="margin:4px 0 0 18px;color:var(--text-muted);">${rels}</ul>` : ""}
-          </div>`;
-      })
-      .join("");
-
-    document.getElementById("dossier-body").innerHTML = `
-      <div class="dossier-hero">
-        <div class="title-seal-large" style="width:58px;height:58px;margin:0;font-size:1.25rem;flex-shrink:0;">天<br />意</div>
-        <div>
-          <div class="dossier-hero-name">乾隆三十三年 · 天意簿复盘</div>
-          <div class="dossier-hero-meta">${escapeHtml(data.date_label)} · 第 ${data.day} 日 · 户部库银 ${data.treasury_silver_wan} 万两</div>
-        </div>
+    const kpiHtml = `
+      <div class="tianyi-kpi-grid">
+        <div class="tianyi-kpi-card"><div class="tianyi-kpi-val">${metrics.days ?? data.day} 日</div><div class="tianyi-kpi-label">历时天数</div></div>
+        <div class="tianyi-kpi-card"><div class="tianyi-kpi-val">${metrics.audited_count ?? 0} / ${metrics.auditable_memorials ?? comparisons.length}</div><div class="tianyi-kpi-label">识破夹带原案</div></div>
+        <div class="tianyi-kpi-card"><div class="tianyi-kpi-val">${metrics.hidden_events ?? 0}</div><div class="tianyi-kpi-label">局中隐秘暗箱</div></div>
+        <div class="tianyi-kpi-card"><div class="tianyi-kpi-val">${metrics.secret_actions_count ?? 0}</div><div class="tianyi-kpi-label">臣僚私下动作</div></div>
+        <div class="tianyi-kpi-card"><div class="tianyi-kpi-val">${data.treasury_silver_wan ?? 0} 万两</div><div class="tianyi-kpi-label">户部结存库银</div></div>
       </div>
-      <div class="dossier-section-title">各省真实民情与钱粮底盘</div>
-      <div class="dossier-event-list">${provHtml}</div>
-      <div class="dossier-section-title">《天意簿》完整实录</div>
-      <div class="dossier-event-list">${ledgerHtml}</div>
-      <div class="dossier-section-title">臣僚隐秘心机与私下盘算</div>
-      <div class="dossier-event-list">${offHtml}</div>
     `;
+
+    const renderDeceptionTab = () => {
+      if (!comparisons.length) {
+        return `<div class="dossier-event-item">本局尚无留存原案的奏折对照记录。</div>`;
+      }
+      return comparisons
+        .map(
+          (c) => `
+          <div class="tianyi-compare-card">
+            <div class="tianyi-compare-head">
+              <div><strong>${escapeHtml(c.official_name)}</strong>（${escapeHtml(c.official_title)}） · ${escapeHtml(c.date_label)} · ${escapeHtml(c.channel)} · ${escapeHtml(c.title)}</div>
+              <span class="tianyi-badge ${c.audited ? "tianyi-badge-caught" : "tianyi-badge-missed"}">${c.audited ? "已密查识破" : "蒙在鼓里"}</span>
+            </div>
+            <div class="tianyi-compare-cols">
+              <div class="tianyi-compare-pane">
+                <div class="tianyi-compare-pane-label">御案呈文（奏折面子）</div>
+                <div>${escapeHtml(c.content_excerpt)}</div>
+              </div>
+              <div class="tianyi-compare-pane truth">
+                <div class="tianyi-compare-pane-label">地方原案与暗底（《天意》实情）</div>
+                <div>${escapeHtml(c.raw_evidence)}</div>
+              </div>
+            </div>
+            ${c.rescript ? `<div class="dossier-event-meta">御笔朱批：${escapeHtml(c.rescript)}</div>` : ""}
+          </div>`
+        )
+        .join("");
+    };
+
+    const renderLedgerTab = () => {
+      let filtered = ledgerAll.filter((e) => {
+        if (ledgerFilter === "hidden") return !e.is_public;
+        if (ledgerFilter === "orders") return e.kind === "imperial_order" || e.kind === "world_evolution";
+        return true;
+      });
+      if (ledgerAsc) filtered = [...filtered].reverse();
+
+      const itemsHtml = filtered.length
+        ? filtered
+            .map(
+              (e) => `
+              <div class="dossier-event-item">
+                <div class="dossier-event-meta">${escapeHtml(e.date_label)} · ${escapeHtml(e.location)} · ${escapeHtml(e.actor)} · ${e.is_public ? "朝野公开" : `隐秘未报 · 仅 ${escapeHtml((e.visible_to_names || []).join("、"))} 知悉`}${e.feasibility && e.feasibility !== "可行落地" ? ` · [${escapeHtml(e.feasibility)}]` : ""}</div>
+                <div>${escapeHtml(e.summary)}</div>
+              </div>`
+            )
+            .join("")
+        : `<div class="dossier-event-item">当前筛选条件下暂无记录。</div>`;
+
+      return `
+        <div class="tianyi-filter-bar">
+          <div class="tianyi-filter-group">
+            <button type="button" class="tianyi-filter-btn ${ledgerFilter === "all" ? "active" : ""}" data-lfilter="all">全部 (${ledgerAll.length})</button>
+            <button type="button" class="tianyi-filter-btn ${ledgerFilter === "hidden" ? "active" : ""}" data-lfilter="hidden">仅看隐秘暗箱</button>
+            <button type="button" class="tianyi-filter-btn ${ledgerFilter === "orders" ? "active" : ""}" data-lfilter="orders">政令与演进</button>
+          </div>
+          <button type="button" class="tianyi-filter-btn" id="btn-tianyi-sort">${ledgerAsc ? "按时间正序 ↑" : "按时间倒序 ↓"}</button>
+        </div>
+        <div class="dossier-event-list">${itemsHtml}</div>
+      `;
+    };
+
+    const renderProvincesTab = () =>
+      provinces
+        .map(
+          (p) => `
+          <div class="dossier-event-item">
+            <div class="dossier-event-meta">${escapeHtml(p.name)} · 御案所见：${escapeHtml(p.perceived_status || "未明")} · 天时：${escapeHtml(p.weather)} · 驿路：${escapeHtml(p.road_status)} · 库银 ${p.silver_taels} 两 · 仓粮 ${p.grain_shi} 石</div>
+            ${p.perceived_summary ? `<div style="margin-bottom:4px;color:var(--text-light-muted);">【御案印象】${escapeHtml(p.perceived_summary)}</div>` : ""}
+            <div>【天意实情】${escapeHtml(p.ground_truth)}</div>
+            ${(p.active_rumors || []).length ? `<div class="dossier-event-meta" style="margin-top:4px;color:var(--vermilion-light);">民间谣言：${escapeHtml(p.active_rumors.join("、"))}</div>` : ""}
+          </div>`
+        )
+        .join("");
+
+    const renderOfficialsTab = () =>
+      officials
+        .map((o) => {
+          const secrets = (o.private_secrets || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+          const memories = (o.memory || []).map((m) => `<li>${escapeHtml(m)}</li>`).join("");
+          const rels = (o.relationships || [])
+            .map((r) => `<li><strong>${escapeHtml(r.name)}</strong>：${escapeHtml(r.note)}</li>`)
+            .join("");
+          return `
+            <div class="dossier-event-item">
+              <div class="dossier-event-meta">${escapeHtml(o.name)} · ${escapeHtml(o.title)} · 状态：${escapeHtml(o.career_status || "在任")}</div>
+              <div style="margin-bottom:6px;">${escapeHtml(o.historical_bio)}</div>
+              ${secrets ? `<ul style="margin:4px 0 6px 18px;color:var(--vermilion-light);">${secrets}</ul>` : ""}
+              ${memories ? `<div class="dossier-event-meta" style="margin-top:6px;">本局私下记事：</div><ul style="margin:2px 0 6px 18px;">${memories}</ul>` : ""}
+              ${rels ? `<ul style="margin:4px 0 0 18px;color:var(--text-muted);">${rels}</ul>` : ""}
+            </div>`;
+        })
+        .join("");
+
+    const renderBody = () => {
+      let tabContent = "";
+      if (activeTab === "deception") tabContent = renderDeceptionTab();
+      else if (activeTab === "ledger") tabContent = renderLedgerTab();
+      else if (activeTab === "provinces") tabContent = `<div class="dossier-event-list">${renderProvincesTab()}</div>`;
+      else tabContent = `<div class="dossier-event-list">${renderOfficialsTab()}</div>`;
+
+      document.getElementById("dossier-body").innerHTML = `
+        <div class="dossier-hero">
+          <div class="title-seal-large" style="width:58px;height:58px;margin:0;font-size:1.25rem;flex-shrink:0;">天<br />意</div>
+          <div>
+            <div class="dossier-hero-name">乾隆三十三年 · 天意簿复盘</div>
+            <div class="dossier-hero-meta">${escapeHtml(data.date_label)} · 第 ${data.day} 日 · 户部库银 ${data.treasury_silver_wan} 万两</div>
+          </div>
+        </div>
+        ${kpiHtml}
+        <div class="tianyi-tabs">
+          <button type="button" class="tianyi-tab-btn ${activeTab === "deception" ? "active" : ""}" data-ttab="deception">欺瞒对照 (${comparisons.length})</button>
+          <button type="button" class="tianyi-tab-btn ${activeTab === "ledger" ? "active" : ""}" data-ttab="ledger">天意全录 (${ledgerAll.length})</button>
+          <button type="button" class="tianyi-tab-btn ${activeTab === "provinces" ? "active" : ""}" data-ttab="provinces">各省实情 (${provinces.length})</button>
+          <button type="button" class="tianyi-tab-btn ${activeTab === "officials" ? "active" : ""}" data-ttab="officials">群臣心机 (${officials.length})</button>
+        </div>
+        ${tabContent}
+      `;
+
+      document.querySelectorAll("#dossier-body .tianyi-tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeTab = btn.dataset.ttab;
+          renderBody();
+        });
+      });
+      document.querySelectorAll("#dossier-body .tianyi-filter-btn[data-lfilter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          ledgerFilter = btn.dataset.lfilter;
+          renderBody();
+        });
+      });
+      const sortBtn = document.getElementById("btn-tianyi-sort");
+      if (sortBtn) {
+        sortBtn.addEventListener("click", () => {
+          ledgerAsc = !ledgerAsc;
+          renderBody();
+        });
+      }
+    };
+
+    renderBody();
     document.getElementById("dossier-modal").classList.remove("hidden");
   } catch (err) {
     showToast(err.message);

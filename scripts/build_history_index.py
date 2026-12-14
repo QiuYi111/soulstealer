@@ -21,18 +21,29 @@ ARCHIVE_KEYWORDS = [
 ]
 
 
+def _slice_qingshilu_1768(text: str, start_vol: str = "卷之八百十", end_vol: str = "卷之八百二十六") -> str:
+    """Locate the actual body text of Qianlong Year 33 (skipping the front Table of Contents)."""
+    body_offset = 100_000 if len(text) > 100_000 else 0
+    m_start = re.search(rf"大清高宗[^\n]*实录{start_vol}\s*\n", text[body_offset:])
+    if not m_start:
+        return ""
+    start_idx = body_offset + m_start.start()
+    m_end = re.search(rf"大清高宗[^\n]*实录{end_vol}\s*\n", text[start_idx:])
+    end_idx = start_idx + m_end.start() if m_end else start_idx + 900_000
+    return text[start_idx:end_idx]
+
+
 def build_1768_chronicle(shilu_path: Path) -> Dict[str, List[str]]:
     """Extract 1768 (乾隆三十三年) monthly entries from Qingshilu."""
-    months = ["五月", "闰五月", "六月", "七月", "八月", "九月"]
+    months = ["五月", "闰五月", "六月", "七月", "八月", "九月", "十月"]
     chronicle: Dict[str, List[str]] = {m: [] for m in months}
     if not shilu_path.exists():
         return chronicle
 
     text = shilu_path.read_text(encoding="utf-8", errors="ignore")
-    start_idx = text.find("乾隆三十三年")
-    if start_idx == -1:
+    window = _slice_qingshilu_1768(text, start_vol="卷之八百十", end_vol="卷之八百二十六")
+    if not window:
         return chronicle
-    window = text[start_idx : start_idx + 900_000]
     entries = window.split("○")
 
     cur_month = "五月"
@@ -72,6 +83,10 @@ def build_sqlite_archive(db_path: Path) -> int:
     if REF_DIR.exists():
         for txt_path in sorted(REF_DIR.glob("*.txt")):
             text = txt_path.read_text(encoding="utf-8", errors="ignore")
+            if "高宗纯皇帝实录" in txt_path.name:
+                sliced = _slice_qingshilu_1768(text, start_vol="卷之八百二", end_vol="卷之八百二十六")
+                if sliced:
+                    text = sliced
             chunks = re.split(r"○|\n\s*\n", text)
             per_file_count = 0
             for chunk in chunks:
