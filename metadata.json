@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9THKC19WAT099FQ7XJ9M84R",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "conf/config.yaml",
+    "data/chronicle_1768.json",
+    "data/history_archive.db",
+    "internal/engine/llm_async.py",
+    "internal/engine/simulator.py",
+    "internal/engine/tianyi.py",
+    "scripts/build_history_index.py",
+    "tests/test_engine.py",
+    "web/app.js",
+    "web/style.css"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 389664,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 3729331,
+    "output_tokens": 45799,
+    "api_call_count": 50
+  },
+  "redaction": {
+    "replacements": 7,
+    "layers": {
+      "betterleaks": 5,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 1,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 6,
+      "shell_stdin": 0
+    }
+  }
+}
