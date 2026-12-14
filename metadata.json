@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9VEQ95260Q0Z33F8B9J12GJ",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "app/web_server.py",
+    "internal/engine/context_manager.py",
+    "internal/engine/mock_llm.py",
+    "internal/engine/models.py",
+    "internal/engine/simulator.py",
+    "internal/engine/tianyi.py",
+    "tests/test_engine.py",
+    "web/app.js"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 168806,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 1078835,
+    "output_tokens": 16024,
+    "api_call_count": 10
+  },
+  "redaction": {
+    "replacements": 6,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 6,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
