@@ -3,7 +3,7 @@
   "checkpoint_id": "01M9VEQ95260Q0Z33F8B9J12GJ",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 7,
+  "checkpoints_count": 8,
   "files_touched": [
     "app/web_server.py",
     "data/world_1768.json",
@@ -27,24 +27,30 @@
       "transcript": "/1/full.jsonl",
       "content_hash": "/1/content_hash.txt",
       "prompt": "/1/prompt.txt"
+    },
+    {
+      "metadata": "/2/metadata.json",
+      "transcript": "/2/full.jsonl",
+      "content_hash": "/2/content_hash.txt",
+      "prompt": ""
     }
   ],
   "token_usage": {
-    "input_tokens": 1582086,
+    "input_tokens": 1736042,
     "cache_creation_tokens": 0,
-    "cache_read_tokens": 27256978,
-    "output_tokens": 159315,
-    "api_call_count": 112
+    "cache_read_tokens": 28249755,
+    "output_tokens": 186238,
+    "api_call_count": 125
   },
   "redaction": {
-    "replacements": 15,
+    "replacements": 356,
     "layers": {
       "betterleaks": 5,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 9,
       "credentialed_uri": 0,
-      "entropy": 0,
+      "entropy": 341,
       "key_context": 0,
       "provider_token": 6,
       "shell_stdin": 0
